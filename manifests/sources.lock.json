@@ -1,7 +1,31 @@
 {
   "schema_version": 1,
   "status": "migration",
-  "sources": [],
+  "sources": [
+    {
+      "id": "theia",
+      "remote": "https://github.com/perotheia/theia.git",
+      "sha": "36c97f4e4f0cbeb8b096a8c43b0fd3f865ba743f",
+      "role": "platform",
+      "modules": {
+        "pero_theia": "."
+      },
+      "init_submodules": true,
+      "license_review": "pending",
+      "notes": "Theia pinned by prototype carla_ws setup/pins.env THEIA_COMMIT; submodules artheia d210760, rf-theia f20d442, etcd-cpp-apiv3 c23845e"
+    },
+    {
+      "id": "chariot-contracts",
+      "remote": "https://github.com/chariot-ai-dev/chariot-contracts.git",
+      "sha": "53d979e948b17069503a834ff9029aba387015e4",
+      "role": "component",
+      "modules": {
+        "chariot_contracts": "."
+      },
+      "license_review": "pending",
+      "notes": "candidate: chariot-contracts PR #1 head (migration of perotheia-packages/contracts@43494de)"
+    }
+  ],
   "artifacts": [],
   "resolution_snapshots": []
 }
