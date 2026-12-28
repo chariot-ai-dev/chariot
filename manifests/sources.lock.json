@@ -40,6 +40,14 @@
       },
       "license_review": "pending",
       "notes": "spatial main 23213e0 (P10 tests T8/T9 and SPR-EXTENSIONS \u00a76 from spr perception-ext, 2026-12-29)"
+    },
+    {
+      "id": "chariot-device",
+      "remote": "https://github.com/chariot-ai-dev/chariot-device.git",
+      "sha": "80cc1d5413c8ad993a567a70183ba187d541ab46",
+      "role": "component",
+      "license_review": "pending",
+      "notes": "device main 80cc1d5 (wc-hardware b792402 design: pins, KiCad, harness, BOM, geometry master; no Bazel module, checked by make in its CI) (s-42a1c9de step 4)"
     }
   ],
   "artifacts": [],

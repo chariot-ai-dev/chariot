@@ -1,0 +1,6 @@
+# Scoped migration profile: the device design (chariot-device), checkout only (ADR-006).
+# chariot-device has no Bazel module: its evidence is the pinned checkout (lock.py check-checkout) and
+# its own generation check (make docs wiring kicad cape cards, tree unchanged). No edge check: no graph.
+profile: device-scope
+sources: [chariot-device]
+artifacts: []
