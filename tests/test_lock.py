@@ -345,11 +345,18 @@ class CoverageTest(Case):
     def test_master_only_graph_fails(self):
         e, _ = self.cov('digraph g {\n  "//:a" -> "//:b"\n}\n')
         self.assertFails(e, "root @chariot_contracts//... is not in the graph")
-        self.assertFails(e, "selected source theia owns no node")
+        self.assertFails(e, "selected source theia owns no node reachable")
 
     def test_graph_not_reaching_a_selected_source_fails(self):
         e, _ = self.cov('digraph g {\n  "@chariot_contracts//t:w" -> "@chariot_contracts//lib:l"\n}\n')
-        self.assertFails(e, "selected source theia owns no node")
+        self.assertFails(e, "selected source theia owns no node reachable")
+
+    def test_selected_source_present_but_unreachable_fails(self):
+        # codex step 2: the contracts -> theia edge deleted, the theia node kept
+        text = ('digraph g {\n  "@chariot_contracts//t:w (1)" -> "@chariot_contracts//lib:l (1)"\n'
+                '  "@pero_theia//rt:r (1)"\n  "@pero_theia//rt:r (1)" -> "@pero_theia//rt:base (1)"\n}\n')
+        e, c = self.cov(text)
+        self.assertFails(e, "selected source theia owns no node reachable from the roots")
 
     def test_root_patterns(self):
         self.assertTrue(lock.root_matches("@chariot_contracts//...", "@chariot_contracts//t:w"))

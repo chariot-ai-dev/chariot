@@ -538,14 +538,25 @@ def check_coverage(mf, text, roots, profile=None, repo_to_module=None, counts=No
     for r in roots:
         if not any(root_matches(r, n) for n in nodes):
             errs.append("root %s is not in the graph" % r)
+    # reachability from the roots: a node only counts if a path from a root leads to it
+    adj = defaultdict(set)
+    for a, b in edges:
+        adj[a].add(b)
+    seen = set(n for n in nodes if any(root_matches(r, n) for r in roots))
+    todo = list(seen)
+    while todo:
+        for m in adj[todo.pop()]:
+            if m not in seen:
+                seen.add(m)
+                todo.append(m)
     owners = defaultdict(int)
-    for n in nodes:
+    for n in seen:
         o, _ = label_owner(n, mf, repo_to_module, sel)
         if o:
             owners[o] += 1
     for sid in sel.sources:
         if mf.sources[sid].get("modules") and owners.get(sid, 0) == 0:
-            errs.append("selected source %s owns no node of the graph" % sid)
+            errs.append("selected source %s owns no node reachable from the roots" % sid)
     if counts is not None:
         pairs = defaultdict(int)
         for a, b in edges:
@@ -553,7 +564,7 @@ def check_coverage(mf, text, roots, profile=None, repo_to_module=None, counts=No
             fb, _ = label_owner(b, mf, repo_to_module, sel)
             if fa and fb and fa != fb:
                 pairs["%s -> %s" % (fa, fb)] += 1
-        counts.update(nodes=len(nodes), edges=len(edges), roots=sorted(roots),
+        counts.update(nodes=len(nodes), reachable=len(seen), edges=len(edges), roots=sorted(roots),
                       owned={k: owners[k] for k in sorted(owners)}, cross=dict(sorted(pairs.items())))
     return errs
 
@@ -716,8 +727,8 @@ def main(argv=None):
             errs = check_coverage(mf, text, roots, a.profile, counts=counts)
             errs += check_edges(mf, parse_graph(text), a.profile)
             if counts:
-                print("graph: roots %s; %d nodes, %d edges; nodes per source %s; cross-source edges %s" % (
-                    ", ".join(counts["roots"]), counts["nodes"], counts["edges"],
+                print("graph: roots %s; %d nodes (%d reachable from the roots), %d edges; reachable nodes per source %s; cross-source edges %s" % (
+                    ", ".join(counts["roots"]), counts["nodes"], counts["reachable"], counts["edges"],
                     json.dumps(counts["owned"]), json.dumps(counts["cross"])))
             return report(errs, "edges")
         if a.cmd == "selection-digest":
