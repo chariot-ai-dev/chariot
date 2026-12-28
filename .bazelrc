@@ -9,4 +9,6 @@ build:linux --cpu=k8
 build:linux --compiler=gcc
 build --config=linux
 # Developer overlays (lock.py dev-flags) go in .bazelrc.user, never tracked.
+# This host: output root and caches (untracked, e.g. startup --output_user_root=...)
+try-import %workspace%/.bazelrc.host
 try-import %workspace%/.bazelrc.user

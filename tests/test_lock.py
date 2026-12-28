@@ -469,10 +469,25 @@ class BazelTest(Case):
     def setUp(self):
         self.t = tempfile.mkdtemp(prefix="chariot-bzl-")
         self.addCleanup(shutil.rmtree, self.t, True)
+        self.servers = set()                                 # (output root, workspace): shut down before rmtree
+        self.addCleanup(self.shutdown_all)
+
+    def shutdown_all(self):
+        for root, cwd in self.servers:
+            subprocess.run(["bazel", "--output_user_root=%s" % root, "shutdown"], cwd=cwd, capture_output=True)
+
+    def out_root(self, out_root=None):
+        return out_root or os.path.join(self.t, ".ob")
 
     def bazel(self, cwd, *args, out_root=None):
-        cmd = ["bazel", "--output_user_root=%s" % (out_root or os.path.join(self.t, ".ob"))] + list(args)
+        root = self.out_root(out_root)
+        self.servers.add((root, cwd))
+        cmd = ["bazel", "--output_user_root=%s" % root] + list(args)
         return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+
+    def edges(self, root, scope):
+        self.servers.add((self.out_root(), root))
+        return lock.bazel_edges(root, scope, startup=["--output_user_root=%s" % self.out_root()])
 
     def lib_repo(self, name, mod, pkg, deps=(), sub="."):
         files = {
@@ -505,10 +520,10 @@ class BazelTest(Case):
         b = self.bazel(root, "build", "--lockfile_mode=update", "//:app")
         self.assertEqual(b.returncode, 0, b.stderr[-2000:])
         mf = lock.Manifests(root)
-        self.assertEqual(lock.check_edges(mf, lock.bazel_edges(root, "//:app")), [])
+        self.assertEqual(lock.check_edges(mf, self.edges(root, "//:app")), [])
         # the same graph with the direct edge removed from the allowlist must fail
         mf.deps["allow"] = [x for x in mf.deps["allow"] if x["from"] != "chariot-motion"]
-        self.assertFails(lock.check_edges(mf, lock.bazel_edges(root, "//:app")), "not in dependencies.yaml")
+        self.assertFails(lock.check_edges(mf, self.edges(root, "//:app")), "not in dependencies.yaml")
         self.bazel(root, "shutdown")
 
     def test_input_missing_from_reviewed_lockfile_fails(self):

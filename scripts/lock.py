@@ -557,8 +557,8 @@ def check_edges(mf, label_edges, profile=None, repo_to_module=None):
     return errs
 
 
-def bazel_edges(workdir, scope="//..."):
-    q = subprocess.run(["bazel", "query", "deps(%s)" % scope, "--output=graph", "--nograph:factored",
+def bazel_edges(workdir, scope="//...", startup=()):
+    q = subprocess.run(["bazel", *startup, "query", "deps(%s)" % scope, "--output=graph", "--nograph:factored",
                         "--notool_deps", "--noimplicit_deps"],
                        cwd=workdir, capture_output=True, text=True)
     if q.returncode:
