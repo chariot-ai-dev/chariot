@@ -5,13 +5,13 @@
 git_override(
     module_name = "chariot_contracts",
     remote = "https://github.com/chariot-ai-dev/chariot-contracts.git",
-    commit = "ab68ca6f04cd85ccb967e7d8bf180b16e8ccfdfd",
+    commit = "c7b1ff95c5ee02f86b732fd9e0330815608b22e1",
 )
 
 # source theia (platform)
 git_override(
     module_name = "pero_theia",
     remote = "https://github.com/perotheia/theia.git",
-    commit = "36c97f4e4f0cbeb8b096a8c43b0fd3f865ba743f",
+    commit = "ea17965d32631facad07451e726f122dc6a1e63c",
     init_submodules = True,
 )

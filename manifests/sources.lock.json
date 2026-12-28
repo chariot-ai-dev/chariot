@@ -5,7 +5,7 @@
     {
       "id": "theia",
       "remote": "https://github.com/perotheia/theia.git",
-      "sha": "36c97f4e4f0cbeb8b096a8c43b0fd3f865ba743f",
+      "sha": "ea17965d32631facad07451e726f122dc6a1e63c",
       "role": "platform",
       "modules": {
         "pero_theia": "."
@@ -14,7 +14,7 @@
       "license_review": "pending",
       "notes": "Theia pinned by prototype carla_ws setup/pins.env THEIA_COMMIT; submodules artheia d210760, rf-theia f20d442, etcd-cpp-apiv3 c23845e",
       "gitlinks": {
-        "artheia": "d210760983964d32170952e872aa094625d49aa0",
+        "artheia": "7f78e984e3ba992859881c8c5a2f54a51324d818",
         "rf-theia": "f20d4429eab935220c9ee297e25c5b6465dec6d1",
         "third_party/etcd-cpp-apiv3": "c23845ee907d8ef30fc6ba6c07d924982079023a"
       }
@@ -22,7 +22,7 @@
     {
       "id": "chariot-contracts",
       "remote": "https://github.com/chariot-ai-dev/chariot-contracts.git",
-      "sha": "ab68ca6f04cd85ccb967e7d8bf180b16e8ccfdfd",
+      "sha": "c7b1ff95c5ee02f86b732fd9e0330815608b22e1",
       "role": "component",
       "modules": {
         "chariot_contracts": "."
