@@ -2,7 +2,7 @@
 """Chariot source lock tool (ADR-006).
 
   lock.py validate [--online] [--profile NAME]...   schema, ids, profiles, allowlist DAG
-  lock.py generate [--check]                        write (or compare) lock.MODULE.bazel
+  lock.py generate [--check] [--profile P] [--out F] write (or compare) lock.MODULE.bazel
   lock.py check-checkout --workspace DIR            pinned checkouts: HEAD, clean, submodules,
                                                     .bazelversion, declared bazel_deps
   lock.py edges [--profile NAME] [--scope S] [--query FILE]  direct cross-repo edges vs allowlist
@@ -96,11 +96,22 @@ def check_ids(lock):
             seen[i] = kind
             if i == MASTER_ID:
                 errs.append("id %r: the master is identified by its own commit, never in its lock" % i)
+    canon = {}
     for s in lock.get("sources", []):
         u = urlparse(s.get("remote", ""))
         if u.username or u.password or "@" in u.netloc:
             errs.append("source %r: remote carries credentials" % s.get("id"))
+        c = canonical_remote(s.get("remote", ""))
+        if c in canon:
+            errs.append("sources %r and %r name the same repository (%s)" % (canon[c], s.get("id"), c))
+        canon.setdefault(c, s.get("id"))
     return errs
+
+
+def canonical_remote(remote):
+    u = urlparse(remote.strip())
+    path = re.sub(r"(\.git)?/*$", "", u.path)
+    return "%s://%s%s" % (u.scheme.lower(), u.netloc.lower(), path.lower() if u.netloc else path)
 
 
 def module_providers(mf, source_ids):
@@ -109,6 +120,36 @@ def module_providers(mf, source_ids):
         for mod, rootp in sorted((mf.sources[sid].get("modules") or {}).items()):
             prov[mod].append((sid, rootp))
     return prov
+
+
+class Selection:
+    """The sources and artefacts one scope uses, and its unique module providers. The same
+    selection drives generation, checkout checks and graph ownership (ADR-006)."""
+
+    def __init__(self, mf, profile=None):
+        self.profile = profile
+        if profile is None:
+            self.sources = sorted(mf.sources)
+            self.artifacts = sorted(mf.artifacts)
+        else:
+            p = mf.profiles.get(profile)
+            if p is None:
+                raise LockError("profile %r not found" % profile)
+            missing = [i for i in p.get("sources", []) if i not in mf.sources] + \
+                      [i for i in p.get("artifacts", []) if i not in mf.artifacts]
+            if missing:
+                raise LockError("profile %s: %s not in lock (closure BLOCKED)" % (profile, ", ".join(missing)))
+            self.sources = sorted(p.get("sources", []))
+            self.artifacts = sorted(p.get("artifacts", []))
+        provs = module_providers(mf, self.sources)
+        dup = {m: v for m, v in provs.items() if len(v) > 1}
+        if dup:
+            raise LockError("%s: modules with several providers: %s%s" % (
+                "profile %s" % profile if profile else "the whole lock",
+                "; ".join("%s: %s" % (m, ", ".join("%s:%s" % pr for pr in v)) for m, v in sorted(dup.items())),
+                "" if profile else " (select one with --profile)"))
+        self.module = {m: v[0] for m, v in provs.items()}          # module -> (sid, root)
+        self.all_modules = set(module_providers(mf, mf.sources.keys()))
 
 
 def check_profiles(mf, names=None):
@@ -228,13 +269,30 @@ def selection_digest(mf, scope):
     return "sha256:" + hashlib.sha256(blob).hexdigest()
 
 
+ENFORCED_LOCKFILE = "MODULE.bazel.lock"
+
+
 def check_snapshots(mf):
+    """A snapshot must be a Bazel module lockfile, and the one the build enforces
+    (--lockfile_mode=error): its bytes are the actual resolution, not a free-form file."""
     errs = []
+    enforced = os.path.join(mf.root, ENFORCED_LOCKFILE)
     for s in mf.lock.get("resolution_snapshots", []):
         fp = os.path.join(mf.root, s["path"])
         if not os.path.exists(fp):
             errs.append("snapshot %s: %s missing" % (s["scope"], s["path"]))
             continue
+        try:
+            doc = json.load(open(fp))
+            ok = isinstance(doc, dict) and isinstance(doc.get("lockFileVersion"), int) and "registryFileHashes" in doc
+        except (ValueError, UnicodeDecodeError):
+            ok = False
+        if not ok:
+            errs.append("snapshot %s: %s is not a Bazel module lockfile" % (s["scope"], s["path"]))
+            continue
+        if not os.path.exists(enforced) or _sha256_file(enforced) != _sha256_file(fp):
+            errs.append("snapshot %s: %s is not the enforced %s (actual resolution differs)" % (
+                s["scope"], s["path"], ENFORCED_LOCKFILE))
         if _sha256_file(fp) != s["sha256"]:
             errs.append("snapshot %s: %s bytes changed since review (sha256 mismatch)" % (s["scope"], s["path"]))
         try:
@@ -244,6 +302,24 @@ def check_snapshots(mf):
             continue
         if want != s["selection_digest"]:
             errs.append("snapshot %s: selection changed since review (selection digest mismatch)" % s["scope"])
+    return errs
+
+
+def baseline_blockers(mf):
+    """Coverage this tool cannot yet prove is BLOCKED for a baseline, never silently passed."""
+    errs = []
+    if not mf.profiles:
+        errs.append("BLOCKED baseline: no profile")
+    snap_scopes = {s["scope"] for s in mf.lock.get("resolution_snapshots", [])}
+    for name in sorted(mf.profiles):
+        if name not in snap_scopes:
+            errs.append("BLOCKED baseline: profile %s has no reviewed resolution snapshot" % name)
+    for s in mf.lock.get("sources", []):
+        if s.get("init_submodules") and not s.get("gitlinks"):
+            errs.append("BLOCKED baseline: source %s fetches submodules without a reviewed gitlinks inventory" % s["id"])
+    for a in mf.lock.get("artifacts", []):
+        if a["fetch"] in ("script", "oci"):
+            errs.append("BLOCKED baseline: artifact %s (fetch %s): no verifier implemented yet" % (a["id"], a["fetch"]))
     return errs
 
 
@@ -258,8 +334,11 @@ def validate(mf, profiles=None, online=False):
     for s in mf.lock.get("sources", []):
         if s.get("init_submodules") and "/chariot-ai-dev/" in s["remote"]:
             errs.append("source %s: chariot-ai-dev repositories must not use submodules" % s["id"])
-    if mf.lock.get("status") == "baseline" and not mf.profiles:
-        errs.append("status baseline requires at least one profile")
+    for s in mf.lock.get("sources", []):
+        if s.get("gitlinks") is not None and not s.get("init_submodules"):
+            errs.append("source %s: gitlinks given but init_submodules is false" % s["id"])
+    if mf.lock.get("status") == "baseline":
+        errs += baseline_blockers(mf)
     if online and not errs:
         errs += online_check(mf)
     return errs
@@ -271,16 +350,13 @@ def _q(s):
     return json.dumps(s)
 
 
-def generate(mf):
-    """Deterministic Bazel resolution: one git_override per declared module, one
-    http_archive/http_file per Bazel-fetched artefact. Sorted; same input, same bytes."""
-    out = [HEADER]
-    provs = module_providers(mf, mf.sources.keys())
-    dup = {m: p for m, p in provs.items() if len(p) > 1}
-    if dup:
-        raise LockError("modules with several providers in the lock; select by profile: %s" % sorted(dup))
-    for mod in sorted(provs):
-        sid, rootp = provs[mod][0]
+def generate(mf, profile=None):
+    """Deterministic Bazel resolution for one selection: one git_override per selected module,
+    one http_archive/http_file per selected Bazel-fetched artefact. Sorted; same input, same bytes."""
+    sel = Selection(mf, profile)
+    out = [HEADER if profile is None else HEADER + "# profile: %s\n" % profile]
+    for mod in sorted(sel.module):
+        sid, rootp = sel.module[mod]
         s = mf.sources[sid]
         args = ["module_name = %s" % _q(mod), "remote = %s" % _q(s["remote"]), "commit = %s" % _q(s["sha"])]
         if rootp not in (".", ""):
@@ -288,7 +364,7 @@ def generate(mf):
         if s.get("init_submodules"):
             args.append("init_submodules = True")
         out.append("# source %s (%s)\ngit_override(\n    %s,\n)\n" % (sid, s["role"], ",\n    ".join(args)))
-    arts = [a for _, a in sorted(mf.artifacts.items()) if a["fetch"] == "bazel"]
+    arts = [mf.artifacts[i] for i in sel.artifacts if mf.artifacts[i]["fetch"] == "bazel"]
     kinds = sorted({(a.get("bazel") or {}).get("kind", "http_archive") for a in arts})
     for k in kinds:
         out.append('%s = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", %s)\n' % (k, _q(k)))
@@ -312,18 +388,20 @@ def generate(mf):
 BAZEL_DEP = re.compile(r'bazel_dep\(\s*name\s*=\s*"([^"]+)"')
 
 
-def check_checkout(mf, workspace, master_bazelversion=None):
-    """workspace/<id> must be a clean checkout of the pinned commit."""
+def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=None):
+    """workspace/<id> must be a clean checkout of the pinned commit, for every selected source."""
     errs = []
+    sel = Selection(mf, profile)
     want_bv = master_bazelversion
     if want_bv is None:
         p = os.path.join(mf.root, ".bazelversion")
         want_bv = open(p).read().strip() if os.path.exists(p) else None
-    mod_owner = {m: sid for m, ps in module_providers(mf, mf.sources.keys()).items() for sid, _ in ps}
+    mod_owner = {m: v[0] for m, v in sel.module.items()}
     allowed = {(a["from"], a["to"]) for a in mf.deps.get("allow", [])}
     implicit_ids = set((mf.deps.get("implicit") or {}).get("ids", []))
     implicit_roles = set((mf.deps.get("implicit") or {}).get("roles", []))
-    for sid, s in sorted(mf.sources.items()):
+    for sid in sel.sources:
+        s = mf.sources[sid]
         d = os.path.join(workspace, sid)
         git = lambda *a: subprocess.run(["git", "-C", d] + list(a), capture_output=True, text=True)
         if not os.path.isdir(d):
@@ -340,6 +418,17 @@ def check_checkout(mf, workspace, master_bazelversion=None):
         for line in sub:
             if line[:1] in "-+U":
                 errs.append("checkout %s: submodule not at its gitlink: %s" % (sid, line.strip()))
+        if s.get("gitlinks") is not None:
+            have = {}
+            for line in sub:
+                parts = line[1:].split()
+                if len(parts) >= 2:
+                    have[parts[1]] = parts[0]
+            want = s["gitlinks"]
+            for path in sorted(set(want) | set(have)):
+                if want.get(path) != have.get(path):
+                    errs.append("checkout %s: submodule %s at %s, inventory says %s" % (
+                        sid, path, have.get(path, "absent"), want.get(path, "absent")))
         for mod, rootp in sorted((s.get("modules") or {}).items()):
             mroot = os.path.join(d, rootp)
             mfile = os.path.join(mroot, "MODULE.bazel")
@@ -353,8 +442,14 @@ def check_checkout(mf, workspace, master_bazelversion=None):
                 errs.append("checkout %s: %s/MODULE.bazel has a tracked local_path_override" % (sid, rootp))
             bv = os.path.join(mroot, ".bazelversion")
             if want_bv and os.path.exists(bv) and open(bv).read().strip() != want_bv:
-                errs.append("checkout %s: %s/.bazelversion %s != master %s" % (
-                    sid, rootp, open(bv).read().strip(), want_bv))
+                msg = "%s/.bazelversion %s != master %s" % (rootp, open(bv).read().strip(), want_bv)
+                if s["role"] == "platform":
+                    # An external platform is built as a dependency by the master's Bazel; its own
+                    # .bazelversion does not apply. Recorded, not failed (ADR-006 policy).
+                    if notes is not None:
+                        notes.append("checkout %s: %s (platform: not used, master's Bazel builds it)" % (sid, msg))
+                else:
+                    errs.append("checkout %s: %s" % (sid, msg))
             if s["role"] == "platform":
                 continue
             for dep in BAZEL_DEP.findall(text):
@@ -372,8 +467,13 @@ def check_checkout(mf, workspace, master_bazelversion=None):
 LABEL = re.compile(r'^(?:@@?([^/]*))?//([^:]*)(?::(.*))?$')
 
 
-def label_owner(label, mf, repo_to_module=None):
-    """Map a Bazel label to (source id, package). Main repository -> master."""
+UNSELECTED = "<unselected>"
+
+
+def label_owner(label, mf, repo_to_module=None, sel=None):
+    """Map a Bazel label to (source id, package) under a selection. Main repository -> master;
+    a lock module outside the selection -> UNSELECTED; registry/tool repositories -> None."""
+    sel = sel or Selection(mf)
     m = LABEL.match(label.strip().strip('"'))
     if not m:
         return None, None
@@ -381,10 +481,11 @@ def label_owner(label, mf, repo_to_module=None):
     if not repo:
         return MASTER_ID, pkg
     mod = (repo_to_module or {}).get(repo) or repo.split("+")[0]
-    for sid, s in mf.sources.items():
-        if mod in (s.get("modules") or {}):
-            return sid, pkg
-    return None, pkg  # registry or tool repository: not a chariot source
+    if mod in sel.module:
+        return sel.module[mod][0], pkg
+    if mod in sel.all_modules:
+        return UNSELECTED + mod, pkg
+    return None, pkg
 
 
 def parse_graph(text):
@@ -404,14 +505,21 @@ def check_edges(mf, label_edges, profile=None, repo_to_module=None):
     implicit_ids = set((mf.deps.get("implicit") or {}).get("ids", []))
     implicit_roles = set((mf.deps.get("implicit") or {}).get("roles", []))
     allow = mf.deps.get("allow", [])
-    selected = set(mf.profiles[profile].get("sources", [])) if profile else None
+    sel = Selection(mf, profile)
     for a, b in label_edges:
-        fa, _ = label_owner(a, mf, repo_to_module)
-        fb, pb = label_owner(b, mf, repo_to_module)
+        fa, _ = label_owner(a, mf, repo_to_module, sel)
+        fb, pb = label_owner(b, mf, repo_to_module, sel)
+        bad = [x for x in (fa, fb) if x and x.startswith(UNSELECTED)]
+        if bad:
+            key = ("unselected", a if fa in bad else b)
+            if key not in seen:
+                seen.add(key)
+                errs.append("edge %s -> %s: module %s is not selected by %s" % (
+                    a, b, " and ".join(x[len(UNSELECTED):] for x in bad),
+                    "profile %s" % profile if profile else "the lock"))
+            continue
         if fa is None or fb is None or fa == fb:
             continue
-        if selected is not None and fb != MASTER_ID and fb not in selected:
-            errs.append("edge %s -> %s: %s is not selected by profile %s" % (a, b, fb, profile))
         repo_graph[fa].add(fb)
         if fa == MASTER_ID:
             continue  # the master composes
@@ -491,8 +599,11 @@ def main(argv=None):
     v.add_argument("--profile", action="append")
     g = sp.add_parser("generate")
     g.add_argument("--check", action="store_true")
+    g.add_argument("--profile", help="generate for one profile's selection")
+    g.add_argument("--out", help="output file (default lock.MODULE.bazel)")
     c = sp.add_parser("check-checkout")
     c.add_argument("--workspace", required=True)
+    c.add_argument("--profile")
     e = sp.add_parser("edges")
     e.add_argument("--profile")
     e.add_argument("--query", help="saved `bazel query --output=graph` text instead of running bazel")
@@ -510,8 +621,8 @@ def main(argv=None):
                 print("NOTE structural pass only: no profile G0 readiness, no G1/G2 credit (ADR-006)")
             return rc
         if a.cmd == "generate":
-            text = generate(mf)
-            path = os.path.join(mf.root, "lock.MODULE.bazel")
+            text = generate(mf, a.profile)
+            path = a.out or os.path.join(mf.root, "lock.MODULE.bazel")
             if a.check:
                 cur = open(path).read() if os.path.exists(path) else None
                 return report([] if cur == text else ["lock.MODULE.bazel is stale: run lock.py generate"],
@@ -521,7 +632,11 @@ def main(argv=None):
             print("wrote %s" % path)
             return 0
         if a.cmd == "check-checkout":
-            return report(check_checkout(mf, a.workspace), "check-checkout")
+            notes = []
+            rc = report(check_checkout(mf, a.workspace, profile=a.profile, notes=notes), "check-checkout")
+            for n in notes:
+                print("NOTE " + n)
+            return rc
         if a.cmd == "edges":
             text = open(a.query).read() if a.query else None
             edges = parse_graph(text) if text is not None else bazel_edges(mf.root, a.scope)

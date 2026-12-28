@@ -113,6 +113,16 @@
         },
         "notes": {
           "type": "string"
+        },
+        "gitlinks": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/relpath"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          }
         }
       }
     },

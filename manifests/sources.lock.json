@@ -12,7 +12,12 @@
       },
       "init_submodules": true,
       "license_review": "pending",
-      "notes": "Theia pinned by prototype carla_ws setup/pins.env THEIA_COMMIT; submodules artheia d210760, rf-theia f20d442, etcd-cpp-apiv3 c23845e"
+      "notes": "Theia pinned by prototype carla_ws setup/pins.env THEIA_COMMIT; submodules artheia d210760, rf-theia f20d442, etcd-cpp-apiv3 c23845e",
+      "gitlinks": {
+        "artheia": "d210760983964d32170952e872aa094625d49aa0",
+        "rf-theia": "f20d4429eab935220c9ee297e25c5b6465dec6d1",
+        "third_party/etcd-cpp-apiv3": "c23845ee907d8ef30fc6ba6c07d924982079023a"
+      }
     },
     {
       "id": "chariot-contracts",
