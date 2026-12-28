@@ -1,0 +1,12 @@
+# Approved build-dependency edges between chariot repositories (ADR-005). Must stay a DAG.
+# Everyone may depend on chariot-contracts and the pinned platform; list only the other edges.
+# Initial allowlist, to confirm against the dependency inventory before the first build.
+allow:
+  - {from: chariot-perception, to: chariot-spatial, target: spr, kind: pure-library}
+  - {from: chariot-motion,     to: chariot-spatial, target: spr, kind: pure-library}
+  - {from: chariot-hmi,        to: chariot-spatial, target: spr, kind: pure-library}
+  - {from: chariot-workbench,  to: chariot-motion,  target: trajplan, kind: pure-library}
+  - {from: chariot-workbench,  to: chariot-motion,  target: control,  kind: pure-library}
+forbid:
+  - production -> chariot-workbench | chariot-testing | chariot-learning
+  - node/service -> node/service (compile coupling)
