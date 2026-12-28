@@ -19,6 +19,6 @@ git_override(
 git_override(
     module_name = "pero_theia",
     remote = "https://github.com/perotheia/theia.git",
-    commit = "ea17965d32631facad07451e726f122dc6a1e63c",
+    commit = "d4f625747b4555b689c198aa2630e33cd717b8b7",
     init_submodules = True,
 )

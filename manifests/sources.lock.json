@@ -5,14 +5,14 @@
     {
       "id": "theia",
       "remote": "https://github.com/perotheia/theia.git",
-      "sha": "ea17965d32631facad07451e726f122dc6a1e63c",
+      "sha": "d4f625747b4555b689c198aa2630e33cd717b8b7",
       "role": "platform",
       "modules": {
         "pero_theia": "."
       },
       "init_submodules": true,
       "license_review": "pending",
-      "notes": "Theia main ea17965 (2026-12-28: IVX fixes; hermetic nanopb from bea5714b/6f4c4d99/de01c51c). Submodules: artheia 7f78e98, rf-theia f20d442, etcd-cpp-apiv3 c23845e (see gitlinks). Prototype pin was 36c97f4e",
+      "notes": "Theia main d4f6257 (runtime 0.3.10: log rotation and follower by IVX at 09ee3cb; headers_id golden test d4f6257, id 3463fd4ef8b34ccf unchanged; live run on IVX's VM 2026-12-28). Earlier pin ea17965 (hermetic nanopb). Submodules: artheia 7f78e98, rf-theia f20d442, etcd-cpp-apiv3 c23845e (see gitlinks), unchanged. Prototype pin was 36c97f4e",
       "gitlinks": {
         "artheia": "7f78e984e3ba992859881c8c5a2f54a51324d818",
         "rf-theia": "f20d4429eab935220c9ee297e25c5b6465dec6d1",
