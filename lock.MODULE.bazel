@@ -5,7 +5,7 @@
 git_override(
     module_name = "chariot_contracts",
     remote = "https://github.com/chariot-ai-dev/chariot-contracts.git",
-    commit = "53d979e948b17069503a834ff9029aba387015e4",
+    commit = "ab68ca6f04cd85ccb967e7d8bf180b16e8ccfdfd",
 )
 
 # source theia (platform)

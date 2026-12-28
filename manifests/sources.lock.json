@@ -17,13 +17,13 @@
     {
       "id": "chariot-contracts",
       "remote": "https://github.com/chariot-ai-dev/chariot-contracts.git",
-      "sha": "53d979e948b17069503a834ff9029aba387015e4",
+      "sha": "ab68ca6f04cd85ccb967e7d8bf180b16e8ccfdfd",
       "role": "component",
       "modules": {
         "chariot_contracts": "."
       },
       "license_review": "pending",
-      "notes": "candidate: chariot-contracts PR #1 head (migration of perotheia-packages/contracts@43494de)"
+      "notes": "chariot-contracts main (PR #1 merge) (migration of perotheia-packages/contracts@43494de)"
     }
   ],
   "artifacts": [],
