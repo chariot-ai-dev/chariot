@@ -12,7 +12,7 @@
       },
       "init_submodules": true,
       "license_review": "pending",
-      "notes": "Theia pinned by prototype carla_ws setup/pins.env THEIA_COMMIT; submodules artheia d210760, rf-theia f20d442, etcd-cpp-apiv3 c23845e",
+      "notes": "Theia main ea17965 (2026-12-28: IVX fixes; hermetic nanopb from bea5714b/6f4c4d99/de01c51c). Submodules: artheia 7f78e98, rf-theia f20d442, etcd-cpp-apiv3 c23845e (see gitlinks). Prototype pin was 36c97f4e",
       "gitlinks": {
         "artheia": "7f78e984e3ba992859881c8c5a2f54a51324d818",
         "rf-theia": "f20d4429eab935220c9ee297e25c5b6465dec6d1",
@@ -28,7 +28,7 @@
         "chariot_contracts": "."
       },
       "license_review": "pending",
-      "notes": "chariot-contracts main (PR #1 merge) (migration of perotheia-packages/contracts@43494de)"
+      "notes": "chariot-contracts main c7b1ff9: codegen by artheia 7f78e98 (nanopb_codec, no host nanopb); migrated from perotheia-packages/contracts@43494de"
     }
   ],
   "artifacts": [],

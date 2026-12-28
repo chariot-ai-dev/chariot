@@ -309,6 +309,67 @@ class EdgesTest(Case):
         text = 'digraph mygraph {\n  node [shape=box];\n  "//a:b"\n  "//a:b" -> "@@x+//c:d"\n}\n'
         self.assertEqual(lock.parse_graph(text), [("//a:b", "@@x+//c:d")])
 
+    def test_configured_graph_labels_lose_their_configuration(self):
+        text = ('digraph mygraph {\n  "@chariot_contracts//t:w (7ec3423)" -> "@pero_theia//rt:r (df0c113)"\n'
+                '  "@chariot_contracts//t:w (7ec3423)" -> "@chariot_contracts//t:w.cc (null)"\n}\n')
+        self.assertEqual(lock.parse_graph(text), [("@chariot_contracts//t:w", "@chariot_contracts//t:w.cc"),
+                                                  ("@chariot_contracts//t:w", "@pero_theia//rt:r")])
+        self.assertEqual(lock.graph_nodes(text), {"@chariot_contracts//t:w", "@chariot_contracts//t:w.cc",
+                                                  "@pero_theia//rt:r"})
+
+
+class CoverageTest(Case):
+    """A profile's dependency check must cover its roots and selected sources (codex, step 2)."""
+    GOOD = ('digraph g {\n  "@chariot_contracts//t:w (1)" -> "@chariot_contracts//lib:l (1)"\n'
+            '  "@chariot_contracts//lib:l (1)" -> "@pero_theia//rt:r (1)"\n}\n')
+
+    def setUp(self):
+        self.m = self.mf(base_lock([src("chariot-contracts", modules={"chariot_contracts": "."}),
+                                    src("theia", role="platform", modules={"pero_theia": "."})]),
+                         profiles={"cs": {"sources": ["chariot-contracts", "theia"],
+                                          "edge_roots": ["@chariot_contracts//..."]}})
+
+    def cov(self, text, roots=("@chariot_contracts//...",)):
+        counts = {}
+        return lock.check_coverage(self.m, text, list(roots), "cs", counts=counts), counts
+
+    def test_profile_graph_passes_with_counts(self):
+        e, c = self.cov(self.GOOD)
+        self.assertEqual(e, [])
+        self.assertEqual((c["nodes"], c["edges"], c["cross"]), (3, 2, {"chariot-contracts -> theia": 1}))
+
+    def test_empty_graph_fails(self):
+        e, _ = self.cov("digraph mygraph {\n  node [shape=box];\n}\n")
+        self.assertFails(e, "0 nodes and 0 edges")
+
+    def test_master_only_graph_fails(self):
+        e, _ = self.cov('digraph g {\n  "//:a" -> "//:b"\n}\n')
+        self.assertFails(e, "root @chariot_contracts//... is not in the graph")
+        self.assertFails(e, "selected source theia owns no node")
+
+    def test_graph_not_reaching_a_selected_source_fails(self):
+        e, _ = self.cov('digraph g {\n  "@chariot_contracts//t:w" -> "@chariot_contracts//lib:l"\n}\n')
+        self.assertFails(e, "selected source theia owns no node")
+
+    def test_root_patterns(self):
+        self.assertTrue(lock.root_matches("@chariot_contracts//...", "@chariot_contracts//t:w"))
+        self.assertTrue(lock.root_matches("@chariot_contracts//t/...", "@chariot_contracts//t:w"))
+        self.assertFalse(lock.root_matches("@chariot_contracts//t/...", "@chariot_contracts//tx:w"))
+        self.assertTrue(lock.root_matches("@chariot_contracts//t:w", "@chariot_contracts//t:w"))
+
+    def test_no_roots_is_blocked(self):
+        m = self.mf(self.m.lock, profiles={"bare": {"sources": ["chariot-contracts", "theia"]}})
+        with self.assertRaises(lock.LockError):
+            lock.edge_roots(m, "bare")
+        with self.assertRaises(lock.LockError):
+            lock.edge_roots(m, None)
+        self.assertEqual(lock.edge_roots(self.m, "cs"), ["@chariot_contracts//..."])
+        self.assertEqual(lock.edge_roots(self.m, "cs", "@x//:y"), ["@x//:y"])
+
+    def test_edge_roots_must_be_label_patterns(self):
+        m = self.mf(self.m.lock, profiles={"bad": {"sources": ["theia"], "edge_roots": ["contracts"]}})
+        self.assertFails(lock.check_profiles(m), "edge_roots must be a non-empty list of label patterns")
+
 
 class GenerateTest(Case):
     def lockdoc(self, order):

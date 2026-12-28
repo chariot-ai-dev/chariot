@@ -166,6 +166,10 @@ def check_profiles(mf, names=None):
         for i in p.get("artifacts", []):
             if i not in mf.artifacts:
                 errs.append("profile %s: artifact %r not in lock (closure BLOCKED)" % (name, i))
+        er = p.get("edge_roots")
+        if er is not None and (not isinstance(er, list) or not er or
+                               not all(isinstance(r, str) and "//" in r for r in er)):
+            errs.append("profile %s: edge_roots must be a non-empty list of label patterns" % name)
         present = [i for i in p.get("sources", []) if i in mf.sources]
         for mod, provs in sorted(module_providers(mf, present).items()):
             if len(provs) > 1:
@@ -488,9 +492,70 @@ def label_owner(label, mf, repo_to_module=None, sel=None):
     return None, pkg
 
 
+
+
+def _bare(label):
+    """A configured (cquery) label without its " (config)" suffix."""
+    return re.sub(r"\s+\((?:[0-9a-f]+|null)\)$", "", label.strip())
+
+
 def parse_graph(text):
-    """Edges from `bazel query --output=graph --nograph:factored`."""
-    return [(a, b) for a, b in re.findall(r'^\s*"([^"]+)"\s*->\s*"([^"]+)"', text, re.M)]
+    """Edges from `bazel [c]query --output=graph --nograph:factored`, configuration suffixes removed."""
+    return sorted({(_bare(a), _bare(b)) for a, b in re.findall(r'^\s*"([^"]+)"\s*->\s*"([^"]+)"', text, re.M)})
+
+
+def graph_nodes(text):
+    """Every node of the graph text, configuration suffixes removed."""
+    return {_bare(n) for n in re.findall(r'"([^"]+)"', text)}
+
+
+def root_matches(root, label):
+    """`@r//pkg/...`, `@r//...` or an exact label; a bare `//` root is the master repository."""
+    if root.endswith("/..."):
+        base = root[:-len("/...")]
+        return label == base or label.startswith(base + "/") or label.startswith(base + ":") or \
+            (base.endswith("//") and label.startswith(base))
+    return label == root
+
+
+def edge_roots(mf, profile, scope=None):
+    """The roots a profile's dependency check must cover: --scope, else the profile's edge_roots."""
+    if scope:
+        return [scope]
+    if profile and mf.profiles.get(profile, {}).get("edge_roots"):
+        return list(mf.profiles[profile]["edge_roots"])
+    raise LockError("no edge roots: give --scope or set edge_roots in the profile (an unscoped "
+                    "//... query of the master checks nothing)")
+
+
+def check_coverage(mf, text, roots, profile=None, repo_to_module=None, counts=None):
+    """ADR-006: reject a graph that cannot carry the profile's evidence: empty, missing a root,
+    or not reaching every selected component source."""
+    errs, sel = [], Selection(mf, profile)
+    nodes, edges = graph_nodes(text), parse_graph(text)
+    if not nodes or not edges:
+        return ["graph has %d nodes and %d edges: nothing was checked" % (len(nodes), len(edges))]
+    for r in roots:
+        if not any(root_matches(r, n) for n in nodes):
+            errs.append("root %s is not in the graph" % r)
+    owners = defaultdict(int)
+    for n in nodes:
+        o, _ = label_owner(n, mf, repo_to_module, sel)
+        if o:
+            owners[o] += 1
+    for sid in sel.sources:
+        if mf.sources[sid].get("modules") and owners.get(sid, 0) == 0:
+            errs.append("selected source %s owns no node of the graph" % sid)
+    if counts is not None:
+        pairs = defaultdict(int)
+        for a, b in edges:
+            fa, _ = label_owner(a, mf, repo_to_module, sel)
+            fb, _ = label_owner(b, mf, repo_to_module, sel)
+            if fa and fb and fa != fb:
+                pairs["%s -> %s" % (fa, fb)] += 1
+        counts.update(nodes=len(nodes), edges=len(edges), roots=sorted(roots),
+                      owned={k: owners[k] for k in sorted(owners)}, cross=dict(sorted(pairs.items())))
+    return errs
 
 
 def pkg_match(pkg, target):
@@ -557,13 +622,20 @@ def check_edges(mf, label_edges, profile=None, repo_to_module=None):
     return errs
 
 
-def bazel_edges(workdir, scope="//...", startup=()):
-    q = subprocess.run(["bazel", *startup, "query", "deps(%s)" % scope, "--output=graph", "--nograph:factored",
+def bazel_graph(workdir, roots, startup=()):
+    """The configured dependency graph (cquery) of the roots, as graph text. Configured, so that
+    select() and toolchain-only branches that are not built are not traversed."""
+    expr = "deps(%s)" % " + ".join(roots)
+    q = subprocess.run(["bazel", *startup, "cquery", expr, "--output=graph", "--nograph:factored",
                         "--notool_deps", "--noimplicit_deps"],
                        cwd=workdir, capture_output=True, text=True)
     if q.returncode:
-        raise LockError("bazel query failed: %s" % q.stderr[-500:])
-    return parse_graph(q.stdout)
+        raise LockError("bazel cquery failed: %s" % q.stderr[-500:])
+    return q.stdout
+
+
+def bazel_edges(workdir, scope, startup=()):
+    return parse_graph(bazel_graph(workdir, [scope], startup))
 
 
 # ----------------------------------------------------------------------------- dev overlays
@@ -606,8 +678,8 @@ def main(argv=None):
     c.add_argument("--profile")
     e = sp.add_parser("edges")
     e.add_argument("--profile")
-    e.add_argument("--query", help="saved `bazel query --output=graph` text instead of running bazel")
-    e.add_argument("--scope", default="//...", help="query scope, e.g. @chariot_contracts//...")
+    e.add_argument("--query", help="saved `bazel cquery --output=graph` text instead of running bazel")
+    e.add_argument("--scope", help="one root instead of the profile's edge_roots, e.g. @chariot_contracts//...")
     sd = sp.add_parser("selection-digest")
     sd.add_argument("--scope", required=True)
     d = sp.add_parser("dev-flags")
@@ -638,9 +710,16 @@ def main(argv=None):
                 print("NOTE " + n)
             return rc
         if a.cmd == "edges":
-            text = open(a.query).read() if a.query else None
-            edges = parse_graph(text) if text is not None else bazel_edges(mf.root, a.scope)
-            return report(check_edges(mf, edges, a.profile), "edges")
+            roots = edge_roots(mf, a.profile, a.scope)
+            text = open(a.query).read() if a.query else bazel_graph(mf.root, roots)
+            counts = {}
+            errs = check_coverage(mf, text, roots, a.profile, counts=counts)
+            errs += check_edges(mf, parse_graph(text), a.profile)
+            if counts:
+                print("graph: roots %s; %d nodes, %d edges; nodes per source %s; cross-source edges %s" % (
+                    ", ".join(counts["roots"]), counts["nodes"], counts["edges"],
+                    json.dumps(counts["owned"]), json.dumps(counts["cross"])))
+            return report(errs, "edges")
         if a.cmd == "selection-digest":
             print(selection_digest(mf, a.scope))
             return 0

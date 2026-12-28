@@ -3,3 +3,5 @@
 profile: contracts-scope
 sources: [theia, chariot-contracts]
 artifacts: []
+# The dependency check (lock.py edges) covers the configured graph of these roots.
+edge_roots: ["@chariot_contracts//..."]
