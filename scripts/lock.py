@@ -5,7 +5,7 @@
   lock.py generate [--check]                        write (or compare) lock.MODULE.bazel
   lock.py check-checkout --workspace DIR            pinned checkouts: HEAD, clean, submodules,
                                                     .bazelversion, declared bazel_deps
-  lock.py edges --profile NAME [--query FILE]       actual direct cross-repo edges vs allowlist
+  lock.py edges [--profile NAME] [--scope S] [--query FILE]  direct cross-repo edges vs allowlist
   lock.py dev-flags --dev ID=PATH...                --override_module flags for .bazelrc.user
   lock.py selection-digest --scope PROFILE          digest a resolution snapshot reference binds to
 
@@ -496,6 +496,7 @@ def main(argv=None):
     e = sp.add_parser("edges")
     e.add_argument("--profile")
     e.add_argument("--query", help="saved `bazel query --output=graph` text instead of running bazel")
+    e.add_argument("--scope", default="//...", help="query scope, e.g. @chariot_contracts//...")
     sd = sp.add_parser("selection-digest")
     sd.add_argument("--scope", required=True)
     d = sp.add_parser("dev-flags")
@@ -523,7 +524,7 @@ def main(argv=None):
             return report(check_checkout(mf, a.workspace), "check-checkout")
         if a.cmd == "edges":
             text = open(a.query).read() if a.query else None
-            edges = parse_graph(text) if text is not None else bazel_edges(mf.root)
+            edges = parse_graph(text) if text is not None else bazel_edges(mf.root, a.scope)
             return report(check_edges(mf, edges, a.profile), "edges")
         if a.cmd == "selection-digest":
             print(selection_digest(mf, a.scope))

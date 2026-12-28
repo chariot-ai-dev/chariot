@@ -1,0 +1,5 @@
+# Scoped migration profile: the contracts component and its platform only (ADR-006).
+# Passing it gives VT-01 evidence for this scope; it is not a V1/V2/V3 profile.
+profile: contracts-scope
+sources: [theia, chariot-contracts]
+artifacts: []
