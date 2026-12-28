@@ -22,24 +22,24 @@
     {
       "id": "chariot-contracts",
       "remote": "https://github.com/chariot-ai-dev/chariot-contracts.git",
-      "sha": "7d55e6bef2131f7c08e4341d50a5366e6399aa07",
+      "sha": "ca8e8bd117322c8ade4c3a0632878dd786086aea",
       "role": "component",
       "modules": {
         "chariot_contracts": "."
       },
       "license_review": "pending",
-      "notes": "chariot-contracts main 7d55e6b: adds the SPR schema (system.spr, no nodes; filter-repo map in docs/migration; byte-identical to spr@5dd0c62's); codegen by artheia 7f78e98 (nanopb_codec, no host nanopb); migrated from perotheia-packages/contracts@43494de"
+      "notes": "contracts main ca8e8bd (P10 SprObject fields from spr perception-ext, 2026-12-29)"
     },
     {
       "id": "chariot-spatial",
       "remote": "https://github.com/chariot-ai-dev/chariot-spatial.git",
-      "sha": "912e5e3c08e49abe6b6a749f771f6f4550bd158d",
+      "sha": "23213e0aa6d5f16c124d1effe46c38fb7fde2a19",
       "role": "component",
       "modules": {
         "chariot_spatial": "."
       },
       "license_review": "pending",
-      "notes": "chariot-spatial main 912e5e3: SPR core (spr_wire, spr_frame, spr_grid, spr_range) and terrain from spr@5dd0c62 (history kept, map in docs/migration), finite-grid checks, no transport (ChunkRef, no RDS/iceoryx), VT-02 consumer fixtures; stereo not yet (host OpenCV)"
+      "notes": "spatial main 23213e0 (P10 tests T8/T9 and SPR-EXTENSIONS \u00a76 from spr perception-ext, 2026-12-29)"
     }
   ],
   "artifacts": [],
