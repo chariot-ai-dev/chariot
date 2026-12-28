@@ -5,7 +5,14 @@
 git_override(
     module_name = "chariot_contracts",
     remote = "https://github.com/chariot-ai-dev/chariot-contracts.git",
-    commit = "c7b1ff95c5ee02f86b732fd9e0330815608b22e1",
+    commit = "84522a9168a8d3fedb673353755ff739c4e29ebb",
+)
+
+# source chariot-spatial (component)
+git_override(
+    module_name = "chariot_spatial",
+    remote = "https://github.com/chariot-ai-dev/chariot-spatial.git",
+    commit = "4bed8537f3decfa589d911af4f651646bc9b7d16",
 )
 
 # source theia (platform)

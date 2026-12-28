@@ -22,13 +22,24 @@
     {
       "id": "chariot-contracts",
       "remote": "https://github.com/chariot-ai-dev/chariot-contracts.git",
-      "sha": "c7b1ff95c5ee02f86b732fd9e0330815608b22e1",
+      "sha": "84522a9168a8d3fedb673353755ff739c4e29ebb",
       "role": "component",
       "modules": {
         "chariot_contracts": "."
       },
       "license_review": "pending",
-      "notes": "chariot-contracts main c7b1ff9: codegen by artheia 7f78e98 (nanopb_codec, no host nanopb); migrated from perotheia-packages/contracts@43494de"
+      "notes": "chariot-contracts main 84522a9: adds the SPR schema (system.spr, no nodes; byte-identical to spr@5dd0c62's); codegen by artheia 7f78e98 (nanopb_codec, no host nanopb); migrated from perotheia-packages/contracts@43494de"
+    },
+    {
+      "id": "chariot-spatial",
+      "remote": "https://github.com/chariot-ai-dev/chariot-spatial.git",
+      "sha": "4bed8537f3decfa589d911af4f651646bc9b7d16",
+      "role": "component",
+      "modules": {
+        "chariot_spatial": "."
+      },
+      "license_review": "pending",
+      "notes": "chariot-spatial main 4bed853: SPR core (spr_wire, spr_frame, spr_grid, spr_range) and terrain from spr@5dd0c62 (history kept), VT-02 consumer fixtures; stereo not yet (host OpenCV)"
     }
   ],
   "artifacts": [],

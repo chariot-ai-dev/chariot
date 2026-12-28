@@ -6,5 +6,6 @@ bazel_dep(name = "rules_cc", version = "0.2.26")
 # lock.MODULE.bazel and never hand-written (ADR-006).
 bazel_dep(name = "pero_theia", version = "0.1.0")
 bazel_dep(name = "chariot_contracts", version = "0.0.0")
+bazel_dep(name = "chariot_spatial", version = "0.0.0")
 
 include("//:lock.MODULE.bazel")

@@ -1,0 +1,8 @@
+# Scoped migration profile: the spatial component, the contracts it reads and its platform (ADR-006).
+# Passing it gives VT-01 evidence for this scope and runs spatial's VT-02 consumer fixtures; it is not a
+# V1/V2/V3 profile.
+profile: spatial-scope
+sources: [theia, chariot-contracts, chariot-spatial]
+artifacts: []
+# The dependency check (lock.py edges) covers the configured graph of these roots.
+edge_roots: ["@chariot_spatial//..."]
