@@ -1,4 +1,7 @@
 {
-  "schema": "draft (schema set by the source-lock ADR)",
-  "sources": []
+  "schema_version": 1,
+  "status": "migration",
+  "sources": [],
+  "artifacts": [],
+  "resolution_snapshots": []
 }

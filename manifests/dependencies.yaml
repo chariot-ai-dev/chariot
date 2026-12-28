@@ -1,19 +1,25 @@
-# Approved build-dependency edges between chariot repositories (ADR-005). Must stay a DAG.
-# Everyone may depend on chariot-contracts and the pinned platform; list only the other edges.
-# Initial allowlist, checked against the E3 inventory (chariot-docs issue #2, 2026-12-28).
-# The spr edges hold only for the pure grid/layer library: the prototype spr frame-reader
-# pulls CARLA truth and recorder code, which go to chariot-workbench before any migration.
+# Approved build-dependency edges between chariot repositories (ADR-005, checked per ADR-006).
+# Every actual DIRECT cross-repository edge must match an `allow` entry at target level,
+# unless its target is implicitly allowed (chariot-contracts, the platform role).
+# A target is a package prefix in the `to` repository: `spr` matches //spr and //spr/... .
+# Separately: the repository graph must be acyclic, and no `from_roles` source may reach a
+# `to_roles` source through any path. The master (`chariot`) composes and is not listed.
+version: 1
+implicit:
+  ids: [chariot-contracts]
+  roles: [platform]
 allow:
+  # Pure SPR grid/layer library only: the prototype spr frame-reader pulls CARLA truth and
+  # recorder code, which go to chariot-workbench before any migration (E3).
   - {from: chariot-perception, to: chariot-spatial, target: spr, kind: pure-library}
   - {from: chariot-motion,     to: chariot-spatial, target: spr, kind: pure-library}
   - {from: chariot-hmi,        to: chariot-spatial, target: spr, kind: pure-library}
   - {from: chariot-workbench,  to: chariot-motion,  target: trajplan, kind: pure-library}
   - {from: chariot-workbench,  to: chariot-motion,  target: control,  kind: pure-library}
-remove_at_migration:  # prototype edges that must not survive
-  - wc -> carla_ws/nina_control           # becomes chariot-motion/control
-  - viz -> planner via carla_ws path       # hmi does not depend on motion
-  - chariot_ws <-> carla_ws submodule/config cycle
-  - meteor -> wc, mavlink (accept5, wcgrid compositions)  # compositions go to the master
-forbid:
-  - production -> chariot-workbench | chariot-testing | chariot-learning
-  - node/service -> node/service (compile coupling)
+forbid_reach:
+  from_roles: [component, firmware, device]
+  to_roles: [workbench, verification, learning]
+# Prototype edges that must not survive migration (informational, from E3):
+#   wc -> carla_ws/nina_control (becomes chariot-motion/control); viz -> planner via carla_ws;
+#   chariot_ws <-> carla_ws submodule/config cycle; meteor -> wc, mavlink (accept5, wcgrid
+#   compositions go to the master).

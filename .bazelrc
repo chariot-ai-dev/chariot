@@ -1,0 +1,3 @@
+common --lockfile_mode=error
+# Developer overlays (lock.py dev-flags) go in .bazelrc.user, never tracked.
+try-import %workspace%/.bazelrc.user

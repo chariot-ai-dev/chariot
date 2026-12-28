@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/chariot-ai-dev/chariot/manifests/schema/sources.lock.schema.json",
+  "title": "Chariot source lock, schema version 1 (ADR-006)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "sources",
+    "artifacts"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "status": {
+      "enum": [
+        "migration",
+        "baseline"
+      ]
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/artifact"
+      }
+    },
+    "resolution_snapshots": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/snapshot"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    },
+    "role": {
+      "enum": [
+        "component",
+        "platform",
+        "firmware",
+        "device",
+        "workbench",
+        "learning",
+        "verification",
+        "tooling",
+        "governance"
+      ]
+    },
+    "license_review": {
+      "enum": [
+        "pending",
+        "approved",
+        "blocked"
+      ]
+    },
+    "relpath": {
+      "type": "string",
+      "pattern": "^(\\.|[A-Za-z0-9_][A-Za-z0-9_./-]*)$",
+      "not": {
+        "pattern": "(^|/)\\.\\.(/|$)"
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "remote",
+        "sha",
+        "role",
+        "license_review"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "remote": {
+          "type": "string",
+          "pattern": "^(https://[^/@\\s?#]+/[^\\s?#]+|file:///[^\\s?#]+)$"
+        },
+        "sha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "role": {
+          "$ref": "#/$defs/role"
+        },
+        "modules": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_.-]*$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/relpath"
+          }
+        },
+        "init_submodules": {
+          "type": "boolean"
+        },
+        "license_review": {
+          "$ref": "#/$defs/license_review"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "role",
+        "uri",
+        "version",
+        "digest",
+        "fetch",
+        "license_review"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "role": {
+          "$ref": "#/$defs/role"
+        },
+        "uri": {
+          "type": "string",
+          "pattern": "^(https://[^/@\\s?#]+/[^\\s?#]+|file:///[^\\s?#]+|oci://[^\\s@]+|resolver:[a-z0-9._/-]+)$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "enum": [
+              "latest",
+              "LATEST",
+              "main",
+              "master",
+              "HEAD"
+            ]
+          }
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "fetch": {
+          "enum": [
+            "bazel",
+            "script",
+            "oci"
+          ]
+        },
+        "platform": {
+          "type": "string"
+        },
+        "bazel": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "repo"
+          ],
+          "properties": {
+            "repo": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            "kind": {
+              "enum": [
+                "http_archive",
+                "http_file"
+              ]
+            },
+            "strip_prefix": {
+              "type": "string"
+            },
+            "build_file": {
+              "type": "string",
+              "pattern": "^//[A-Za-z0-9_./-]*:[A-Za-z0-9_.-]+$"
+            }
+          }
+        },
+        "license_review": {
+          "$ref": "#/$defs/license_review"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "path",
+        "sha256",
+        "selection_digest"
+      ],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]*$"
+        },
+        "path": {
+          "$ref": "#/$defs/relpath"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "selection_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

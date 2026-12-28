@@ -1,0 +1,5 @@
+module(name = "chariot")
+
+# Component bazel_deps are added as components join the lock; their resolution
+# (git_override per module, http_archive per artefact) is generated, never hand-written.
+include("//:lock.MODULE.bazel")
