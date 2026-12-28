@@ -5,9 +5,18 @@
 | Command | What it checks or writes |
 |---|---|
 | `lock.py validate [--online] [--profile P]` | schema, unique ids, credential-free remotes, profile closure, one provider per module per profile, allowlist DAG; `--online`: each SHA exists and is on a branch or tag of its remote |
-| `lock.py generate [--check]` | writes `lock.MODULE.bazel` (one `git_override` per module, one `http_archive`/`http_file` per Bazel artefact), deterministic; `--check` fails if stale |
-| `lock.py check-checkout --workspace DIR` | `DIR/<id>` at the locked commit, clean, no submodules in chariot repos, matching `.bazelversion`, declared `bazel_dep`s allowlisted, no tracked `local_path_override` |
+| `lock.py generate [--check] [--profile P] [--out F]` | writes `lock.MODULE.bazel` for one selection (one `git_override` per selected module, one `http_archive`/`http_file` per selected Bazel artefact), deterministic. Without `--profile`, the whole lock must have one provider per module. `--check` fails if stale. |
+| `lock.py check-checkout --workspace DIR [--profile P]` | `DIR/<id>` at the locked commit, clean, no submodules in chariot repos, matching `.bazelversion` (components; a platform's own is recorded as a note), submodules equal to the `gitlinks` inventory, declared `bazel_dep`s allowlisted, no tracked `local_path_override` |
 | `lock.py edges [--profile P] [--query FILE]` | every actual direct cross-repo edge (from `bazel query`) allowlisted at target level; repository cycles; forbidden reach (production to workbench, testing or learning) |
 | `lock.py dev-flags --dev ID=PATH` | `--override_module` lines for an untracked `.bazelrc.user`; developer builds are never evidence |
 
 Baseline builds use `--lockfile_mode=error` (`.bazelrc`), so the tracked `MODULE.bazel.lock` pins registry content and drift fails on a cold cache. Baseline mode accepts only `https://` registries: Bazel records no hashes for `file://` ones. Tests: `python3 -m unittest discover -s tests`, plus `CHARIOT_BAZEL_TESTS=1` for the Bazel end-to-end cases.
+
+`clone-lock.sh WORKSPACE [PROFILE]` clones each selected source at its locked commit (with submodules where `init_submodules`) for `check-checkout`. CI runs it per profile when the `CHARIOT_READ_TOKEN` secret is set; otherwise the job reports NOT RUN.
+
+One selection drives everything. `generate`, `check-checkout` and `edges` all use the same profile's sources and their unique module providers. An edge whose endpoint is a lock module outside the selection fails.
+
+`status: baseline` is BLOCKED, never passed, while any coverage is unproven:
+- a profile without a reviewed resolution snapshot (which must be the enforced `MODULE.bazel.lock`);
+- a source that fetches submodules without a `gitlinks` inventory;
+- any `script` or `oci` artefact, whose verifier is not implemented yet.

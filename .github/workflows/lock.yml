@@ -9,3 +9,25 @@ jobs:
       - run: python3 scripts/lock.py validate
       - run: python3 scripts/lock.py generate --check
       - run: python3 -m unittest discover -s tests -v
+  checkout:
+    # ADR-006 check-checkout on clean clones of every profile's pinned sources. Private
+    # chariot-ai-dev remotes need the org read token as the CHARIOT_READ_TOKEN secret; without
+    # it this job reports NOT RUN (a warning), never PASS.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --quiet pyyaml jsonschema
+      - name: clone and check each profile
+        env:
+          TOKEN: ${{ secrets.CHARIOT_READ_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::check-checkout NOT RUN: CHARIOT_READ_TOKEN secret not set (private sources)"
+            exit 0
+          fi
+          git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
+          for p in manifests/profiles/*.yaml; do
+            name=$(basename "$p" .yaml); ws=$(mktemp -d)
+            scripts/clone-lock.sh "$ws" "$name"
+            python3 scripts/lock.py check-checkout --workspace "$ws" --profile "$name"
+          done

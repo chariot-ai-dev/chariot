@@ -144,11 +144,14 @@ class ValidateTest(Case):
         self.assertFails(self.errs(base_lock(), deps=d), "allowlist has a cycle")
 
 
+LOCKFILE = '{"lockFileVersion": 26, "registryFileHashes": {}, "selectedYankedVersions": {}, "moduleExtensions": {}}\n'
+
+
 class SnapshotTest(Case):
     def setUp(self):
         self.r = Root(base_lock([src("a")]), profiles={"v1-control": {"sources": ["a"]}})
         self.addCleanup(self.r.close)
-        open(os.path.join(self.r.dir, "MODULE.bazel.lock"), "w").write('{"lockFileVersion": 1}\n')
+        open(os.path.join(self.r.dir, "MODULE.bazel.lock"), "w").write(LOCKFILE)
 
     def bind(self):
         mf = self.r.mf()
@@ -175,10 +178,92 @@ class SnapshotTest(Case):
         json.dump(d, open(os.path.join(self.r.dir, "manifests", "sources.lock.json"), "w"))
         self.assertFails(lock.validate(self.r.mf()), "selection digest mismatch")
 
+    def test_free_form_file_as_snapshot_fails(self):
+        open(os.path.join(self.r.dir, "README.md"), "w").write("not a lockfile\n")
+        mf = self.r.mf()
+        snap = {"scope": "v1-control", "path": "README.md",
+                "sha256": lock._sha256_file(os.path.join(self.r.dir, "README.md")),
+                "selection_digest": lock.selection_digest(mf, "v1-control")}
+        json.dump(dict(mf.lock, resolution_snapshots=[snap]),
+                  open(os.path.join(self.r.dir, "manifests", "sources.lock.json"), "w"))
+        self.assertFails(lock.validate(self.r.mf()), "is not a Bazel module lockfile")
+
+    def test_snapshot_that_is_not_the_enforced_lockfile_fails(self):
+        alt = os.path.join(self.r.dir, "other.lock")
+        open(alt, "w").write(LOCKFILE.replace("26", "27"))
+        mf = self.r.mf()
+        snap = {"scope": "v1-control", "path": "other.lock", "sha256": lock._sha256_file(alt),
+                "selection_digest": lock.selection_digest(mf, "v1-control")}
+        json.dump(dict(mf.lock, resolution_snapshots=[snap]),
+                  open(os.path.join(self.r.dir, "manifests", "sources.lock.json"), "w"))
+        self.assertFails(lock.validate(self.r.mf()), "is not the enforced MODULE.bazel.lock")
+
     def test_submodules_in_chariot_repository_entry_fail(self):
         s = src("chariot-motion")
         s["init_submodules"] = True
         self.assertFails(self.errs(base_lock([s])), "must not use submodules")
+
+
+class BaselineAndIdsTest(Case):
+    def test_baseline_blocks_unsupported_coverage(self):
+        t = src("theia", role="platform", remote="https://github.com/perotheia/theia.git")
+        t["init_submodules"] = True
+        a = {"id": "carla", "role": "workbench", "uri": "https://example.org/carla.tgz", "version": "0.9.15",
+             "digest": DIG, "fetch": "script", "license_review": "pending"}
+        d = base_lock([t], [a])
+        d["status"] = "baseline"
+        e = self.errs(d, profiles={"v1": {"sources": ["theia"], "artifacts": ["carla"]}})
+        self.assertFails(e, "BLOCKED baseline: profile v1 has no reviewed resolution snapshot")
+        self.assertFails(e, "BLOCKED baseline: source theia fetches submodules without a reviewed gitlinks inventory")
+        self.assertFails(e, "BLOCKED baseline: artifact carla (fetch script): no verifier implemented yet")
+
+    def test_migration_status_keeps_structural_validation(self):
+        t = src("theia", role="platform", remote="https://github.com/perotheia/theia.git")
+        t["init_submodules"] = True
+        self.assertEqual(self.errs(base_lock([t])), [])
+
+    def test_gitlinks_without_submodules_fail(self):
+        t = src("theia", role="platform")
+        t["gitlinks"] = {"artheia": "d" * 40}
+        self.assertFails(self.errs(base_lock([t])), "gitlinks given but init_submodules is false")
+
+    def test_same_repository_under_two_ids_fails(self):
+        e = self.errs(base_lock([src("a", remote="https://github.com/Perotheia/theia.git"),
+                                 src("b", remote="https://github.com/perotheia/theia/")]))
+        self.assertFails(e, "name the same repository")
+
+
+class ProfileIsolationTest(Case):
+    def lockdoc(self, order):
+        a = src("a", modules={"spr": "."}, remote="https://github.com/o/a.git")
+        b = src("b", modules={"spr": "lib"}, remote="https://github.com/o/b.git")
+        return base_lock([a, b] if order else [b, a])
+
+    def test_disjoint_profiles_generate_independently_in_both_orders(self):
+        for order in (True, False):
+            mf = self.mf(self.lockdoc(order), profiles={"pa": {"sources": ["a"]}, "pb": {"sources": ["b"]}})
+            ga, gb = lock.generate(mf, "pa"), lock.generate(mf, "pb")
+            self.assertIn("github.com/o/a.git", ga)
+            self.assertNotIn("github.com/o/b.git", ga)
+            self.assertIn('strip_prefix = "lib"', gb)
+            self.assertNotIn("github.com/o/a.git", gb)
+            with self.assertRaises(lock.LockError) as cm:
+                lock.generate(mf)
+            self.assertIn("select one with --profile", str(cm.exception))
+
+    def test_edge_owner_follows_the_selection(self):
+        mf = self.mf(self.lockdoc(True), profiles={"pa": {"sources": ["a"]}, "pb": {"sources": ["b"]}})
+        self.assertEqual(lock.label_owner("@@spr+//x:y", mf, sel=lock.Selection(mf, "pb"))[0], "b")
+        self.assertEqual(lock.label_owner("@@spr+//x:y", mf, sel=lock.Selection(mf, "pa"))[0], "a")
+
+    def test_unselected_endpoints_are_rejected(self):
+        mf = self.mf(base_lock([src("chariot-contracts", modules={"chariot_contracts": "."}),
+                                src("theia", role="platform", modules={"pero_theia": "."},
+                                    remote="https://github.com/perotheia/theia.git")]),
+                     profiles={"only-theia": {"sources": ["theia"]}, "only-contracts": {"sources": ["chariot-contracts"]}})
+        edge = [("@@chariot_contracts+//proto:p", "@@pero_theia+//platform/runtime:r")]
+        self.assertFails(lock.check_edges(mf, edge, "only-theia"), "module chariot_contracts is not selected by profile only-theia")
+        self.assertFails(lock.check_edges(mf, edge, "only-contracts"), "module pero_theia is not selected by profile only-contracts")
 
 
 class EdgesTest(Case):
@@ -308,6 +393,44 @@ class CheckoutTest(Case):
         e = self.run_check({"MODULE.bazel": self.MOD},
                            mutate=lambda d: open(os.path.join(d, "x.txt"), "w").write("x"))
         self.assertFails(e, "dirty")
+
+    def test_platform_bazelversion_is_recorded_not_failed(self):
+        d = os.path.join(self.ws, "theia")
+        head = make_repo(d, {"MODULE.bazel": 'module(name = "pero_theia", version = "0.1.0")\n', ".bazelversion": "9.1.0\n"})
+        mf = self.mf(base_lock([src("theia", role="platform", sha=head, modules={"pero_theia": "."},
+                                    remote="https://github.com/perotheia/theia.git")]))
+        notes = []
+        self.assertEqual(lock.check_checkout(mf, self.ws, notes=notes), [])
+        self.assertTrue(any("platform: not used" in n for n in notes), notes)
+
+    def test_profile_limits_checkout_to_its_sources(self):
+        d = os.path.join(self.ws, "chariot-motion")
+        head = make_repo(d, {"MODULE.bazel": self.MOD})
+        mf = self.mf(base_lock([src("chariot-motion", sha=head, modules={"chariot_motion": "."}),
+                                src("chariot-spatial", modules={"chariot_spatial": "."},
+                                    remote="https://github.com/chariot-ai-dev/x-spatial.git")]),
+                     profiles={"m": {"sources": ["chariot-motion"]}})
+        self.assertEqual(lock.check_checkout(mf, self.ws, profile="m"), [])
+        self.assertFails(lock.check_checkout(mf, self.ws), "chariot-spatial: missing")
+
+    def test_gitlinks_inventory_is_compared(self):
+        sub = os.path.join(self.ws, "subsrc")
+        subsha = make_repo(sub, {"f": "x"})
+        d = os.path.join(self.ws, "theia")
+        make_repo(d, {"MODULE.bazel": 'module(name = "pero_theia", version = "0.1.0")\n'})
+        subprocess.run(["git", "-C", d, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "artheia"],
+                       check=True, capture_output=True)
+        git(d, "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "sub")
+        head = git(d, "rev-parse", "HEAD")
+        for links, ok in (({"artheia": subsha}, True), ({"artheia": "e" * 40}, False), ({}, False)):
+            t = src("theia", role="platform", sha=head, modules={"pero_theia": "."},
+                    remote="https://github.com/perotheia/theia.git")
+            t.update(init_submodules=True, gitlinks=links)
+            e = lock.check_checkout(self.mf(base_lock([t])), self.ws)
+            if ok:
+                self.assertEqual(e, [])
+            else:
+                self.assertFails(e, "submodule artheia at")
 
     def test_bazelversion_drift_fails(self):
         self.assertFails(self.run_check({"MODULE.bazel": self.MOD, ".bazelversion": "9.1.0\n"}), ".bazelversion 9.1.0")
