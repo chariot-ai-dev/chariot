@@ -1,0 +1,11 @@
+name: lock
+on: [push, pull_request]
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --quiet pyyaml jsonschema
+      - run: python3 scripts/lock.py validate
+      - run: python3 scripts/lock.py generate --check
+      - run: python3 -m unittest discover -s tests -v

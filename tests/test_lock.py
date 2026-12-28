@@ -1,0 +1,455 @@
+"""Tests for scripts/lock.py (ADR-006). Run: python3 -m unittest discover -s tests -v
+The Bazel cases run only when bazel is on PATH and CHARIOT_BAZEL_TESTS=1 (they fetch from BCR)."""
+import copy
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from functools import partial
+from http.server import HTTPServer, SimpleHTTPRequestHandler
+
+import yaml
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import lock  # noqa: E402
+
+SHA = "a" * 40
+DIG = "sha256:" + "b" * 64
+DEPS = {
+    "version": 1,
+    "implicit": {"ids": ["chariot-contracts"], "roles": ["platform"]},
+    "allow": [
+        {"from": "chariot-motion", "to": "chariot-spatial", "target": "spr", "kind": "pure-library"},
+        {"from": "chariot-workbench", "to": "chariot-motion", "target": "control", "kind": "pure-library"},
+    ],
+    "forbid_reach": {"from_roles": ["component", "firmware", "device"],
+                     "to_roles": ["workbench", "verification", "learning"]},
+}
+
+
+def src(i, role="component", modules=None, sha=SHA, remote=None):
+    s = {"id": i, "remote": remote or "https://github.com/chariot-ai-dev/%s.git" % i,
+         "sha": sha, "role": role, "license_review": "pending"}
+    if modules is not None:
+        s["modules"] = modules
+    return s
+
+
+def base_lock(sources=(), artifacts=()):
+    return {"schema_version": 1, "status": "migration", "sources": list(sources), "artifacts": list(artifacts)}
+
+
+class Root:
+    """A throwaway master root with its own manifests."""
+
+    def __init__(self, lockdoc, deps=None, profiles=None):
+        self.dir = tempfile.mkdtemp(prefix="chariot-lock-")
+        m = os.path.join(self.dir, "manifests")
+        os.makedirs(os.path.join(m, "schema"))
+        os.makedirs(os.path.join(m, "profiles"))
+        shutil.copy(os.path.join(ROOT, "manifests", "schema", "sources.lock.schema.json"),
+                    os.path.join(m, "schema"))
+        json.dump(lockdoc, open(os.path.join(m, "sources.lock.json"), "w"))
+        yaml.safe_dump(deps or DEPS, open(os.path.join(m, "dependencies.yaml"), "w"))
+        for name, p in (profiles or {}).items():
+            yaml.safe_dump(dict(p, profile=name), open(os.path.join(m, "profiles", name + ".yaml"), "w"))
+        open(os.path.join(self.dir, ".bazelversion"), "w").write("9.1.1\n")
+
+    def mf(self):
+        return lock.Manifests(self.dir)
+
+    def close(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+class Case(unittest.TestCase):
+    def mf(self, lockdoc, deps=None, profiles=None):
+        r = Root(lockdoc, deps, profiles)
+        self.addCleanup(r.close)
+        return r.mf()
+
+    def errs(self, lockdoc, **kw):
+        return lock.validate(self.mf(lockdoc, **kw))
+
+    def assertFails(self, errs, needle):
+        self.assertTrue(any(needle in e for e in errs), "expected %r in %r" % (needle, errs))
+
+
+class ValidateTest(Case):
+    def test_committed_manifests_pass(self):
+        self.assertEqual(lock.validate(lock.Manifests(ROOT)), [])
+
+    def test_empty_migration_lock_is_structurally_valid(self):
+        self.assertEqual(self.errs(base_lock()), [])
+
+    def test_abbreviated_or_uppercase_sha_fails(self):
+        self.assertFails(self.errs(base_lock([src("x", sha="a" * 7)])), "schema: sources/0/sha")
+        self.assertFails(self.errs(base_lock([src("x", sha="A" * 40)])), "schema: sources/0/sha")
+
+    def test_branch_name_instead_of_sha_fails(self):
+        self.assertFails(self.errs(base_lock([src("x", sha="main")])), "schema: sources/0/sha")
+
+    def test_unknown_schema_version_fails(self):
+        d = base_lock()
+        d["schema_version"] = 2
+        self.assertFails(self.errs(d), "schema: schema_version")
+
+    def test_duplicate_id_across_sources_and_artifacts_fails(self):
+        a = {"id": "x", "role": "tooling", "uri": "https://example.org/x.tgz", "version": "1",
+             "digest": DIG, "fetch": "script", "license_review": "pending"}
+        self.assertFails(self.errs(base_lock([src("x")], [a])), "declared twice")
+
+    def test_credentials_in_remote_fail(self):
+        e = self.errs(base_lock([src("x", remote="https://user:tok@github.com/o/x.git")]))
+        self.assertFails(e, "schema: sources/0/remote")
+
+    def test_bad_digest_and_mutable_version_fail(self):
+        a = {"id": "ort", "role": "component", "uri": "https://example.org/ort.tgz", "version": "latest",
+             "digest": "sha256:xyz", "fetch": "bazel", "license_review": "pending", "bazel": {"repo": "ort"}}
+        e = self.errs(base_lock([], [a]))
+        self.assertFails(e, "schema: artifacts/0/digest")
+        self.assertFails(e, "schema: artifacts/0/version")
+
+    def test_master_in_its_own_lock_fails(self):
+        self.assertFails(self.errs(base_lock([src("chariot", role="tooling")])), "never in its lock")
+
+    def test_module_root_escaping_checkout_fails(self):
+        self.assertFails(self.errs(base_lock([src("x", modules={"m": "../y"})])), "schema: sources/0/modules/m")
+
+    def test_profile_with_missing_input_is_blocked(self):
+        e = self.errs(base_lock([src("a")]), profiles={"v1": {"sources": ["a", "b"], "artifacts": ["carla"]}})
+        self.assertFails(e, "source 'b' not in lock (closure BLOCKED)")
+        self.assertFails(e, "artifact 'carla' not in lock (closure BLOCKED)")
+
+    def test_conflicting_module_providers_fail_in_both_orders(self):
+        a, b = src("a", modules={"spr": "."}), src("b", modules={"spr": "lib"})
+        for order in ([a, b], [b, a]):
+            e = self.errs(base_lock(order), profiles={"p": {"sources": [x["id"] for x in order]}})
+            self.assertFails(e, "module 'spr' has 2 providers: a:., b:lib")
+
+    def test_disjoint_profiles_resolve_independently(self):
+        a, b = src("a", modules={"spr": "."}), src("b", modules={"spr": "lib"})
+        self.assertEqual(self.errs(base_lock([a, b]), profiles={"pa": {"sources": ["a"]},
+                                                               "pb": {"sources": ["b"]}}), [])
+
+    def test_allowlist_cycle_fails(self):
+        d = copy.deepcopy(DEPS)
+        d["allow"].append({"from": "chariot-spatial", "to": "chariot-workbench", "target": "x", "kind": "pure-library"})
+        self.assertFails(self.errs(base_lock(), deps=d), "allowlist has a cycle")
+
+
+class SnapshotTest(Case):
+    def setUp(self):
+        self.r = Root(base_lock([src("a")]), profiles={"v1-control": {"sources": ["a"]}})
+        self.addCleanup(self.r.close)
+        open(os.path.join(self.r.dir, "MODULE.bazel.lock"), "w").write('{"lockFileVersion": 1}\n')
+
+    def bind(self):
+        mf = self.r.mf()
+        snap = {"scope": "v1-control", "path": "MODULE.bazel.lock",
+                "sha256": lock._sha256_file(os.path.join(self.r.dir, "MODULE.bazel.lock")),
+                "selection_digest": lock.selection_digest(mf, "v1-control")}
+        d = dict(mf.lock, resolution_snapshots=[snap])
+        json.dump(d, open(os.path.join(self.r.dir, "manifests", "sources.lock.json"), "w"))
+
+    def test_reviewed_snapshot_passes(self):
+        self.bind()
+        self.assertEqual(lock.validate(self.r.mf()), [])
+
+    def test_changed_snapshot_bytes_fail(self):
+        self.bind()
+        open(os.path.join(self.r.dir, "MODULE.bazel.lock"), "a").write(" ")
+        self.assertFails(lock.validate(self.r.mf()), "bytes changed since review")
+
+    def test_alternate_selection_for_same_scope_fails(self):
+        self.bind()
+        mf = self.r.mf()
+        d = mf.lock
+        d["sources"][0]["sha"] = "c" * 40
+        json.dump(d, open(os.path.join(self.r.dir, "manifests", "sources.lock.json"), "w"))
+        self.assertFails(lock.validate(self.r.mf()), "selection digest mismatch")
+
+    def test_submodules_in_chariot_repository_entry_fail(self):
+        s = src("chariot-motion")
+        s["init_submodules"] = True
+        self.assertFails(self.errs(base_lock([s])), "must not use submodules")
+
+
+class EdgesTest(Case):
+    def setUp(self):
+        self.m = self.mf(base_lock([
+            src("chariot-contracts", modules={"chariot_contracts": "."}),
+            src("chariot-spatial", modules={"chariot_spatial": "."}),
+            src("chariot-motion", modules={"chariot_motion": "."}),
+            src("chariot-workbench", role="workbench", modules={"chariot_workbench": "."}),
+            src("theia", role="platform", modules={"pero_theia": "theia"}),
+        ]))
+
+    def test_two_hop_path_with_listed_direct_edges_passes(self):
+        edges = [("@@chariot_workbench+//sim:x", "@@chariot_motion+//control:pp"),
+                 ("@@chariot_motion+//control:pp", "@@chariot_spatial+//spr:grid"),
+                 ("@@chariot_motion+//control:pp", "@@chariot_contracts+//system:msgs"),
+                 ("@@chariot_motion+//control:pp", "@@pero_theia+//runtime:core"),
+                 ("//system:rig", "@@chariot_workbench+//sim:x")]
+        self.assertEqual(lock.check_edges(self.m, edges), [])
+
+    def test_direct_unlisted_import_fails(self):
+        e = lock.check_edges(self.m, [("@@chariot_workbench+//sim:x", "@@chariot_spatial+//spr:grid")])
+        self.assertFails(e, "not in dependencies.yaml")
+
+    def test_target_outside_listed_package_fails(self):
+        e = lock.check_edges(self.m, [("@@chariot_motion+//wc:arb", "@@chariot_spatial+//terrain:t")])
+        self.assertFails(e, "chariot-spatial//terrain")
+
+    def test_production_reaching_workbench_through_library_fails(self):
+        d = copy.deepcopy(DEPS)
+        d["allow"].append({"from": "chariot-spatial", "to": "chariot-workbench", "target": "truth", "kind": "pure-library"})
+        m = self.mf(self.m.lock, deps=d)
+        e = lock.check_edges(m, [("@@chariot_motion+//control:pp", "@@chariot_spatial+//spr:grid"),
+                                 ("@@chariot_spatial+//spr:grid", "@@chariot_workbench+//truth:t")])
+        self.assertFails(e, "forbidden reach (component -> workbench): chariot-motion -> chariot-spatial -> chariot-workbench")
+
+    def test_repository_cycle_fails(self):
+        e = lock.check_edges(self.m, [("@@chariot_motion+//control:pp", "@@chariot_spatial+//spr:grid"),
+                                      ("@@chariot_spatial+//spr:grid", "@@chariot_motion+//control:pp")])
+        self.assertFails(e, "repository cycle")
+
+    def test_graph_output_parsing(self):
+        text = 'digraph mygraph {\n  node [shape=box];\n  "//a:b"\n  "//a:b" -> "@@x+//c:d"\n}\n'
+        self.assertEqual(lock.parse_graph(text), [("//a:b", "@@x+//c:d")])
+
+
+class GenerateTest(Case):
+    def lockdoc(self, order):
+        s = [src("theia", role="platform", modules={"pero_theia": "theia", "artheia": "artheia"}),
+             src("chariot-contracts", modules={"chariot_contracts": "."})]
+        s[0]["init_submodules"] = True
+        a = [{"id": "onnxruntime", "role": "component", "uri": "https://example.org/ort-1.24.4.tgz",
+              "version": "1.24.4", "digest": DIG, "fetch": "bazel", "license_review": "pending",
+              "bazel": {"repo": "onnxruntime", "strip_prefix": "ort", "build_file": "//third_party:ort.BUILD"}},
+             {"id": "carla", "role": "workbench", "uri": "https://example.org/carla.tgz", "version": "0.9.15",
+              "digest": DIG, "fetch": "script", "license_review": "pending"}]
+        return base_lock(s if order else s[::-1], a if order else a[::-1])
+
+    def test_generation_is_deterministic_and_order_independent(self):
+        g1 = lock.generate(self.mf(self.lockdoc(True)))
+        g2 = lock.generate(self.mf(self.lockdoc(False)))
+        self.assertEqual(g1, g2)
+        self.assertIn('strip_prefix = "theia"', g1)
+        self.assertIn("init_submodules = True", g1)
+        self.assertIn('sha256 = "%s"' % ("b" * 64), g1)
+        self.assertNotIn("carla", g1.split("http_archive(")[-1])  # script artefacts are not Bazel inputs
+        self.assertNotIn("local_path_override", g1)
+
+    def test_check_detects_stale_file(self):
+        r = Root(self.lockdoc(True))
+        self.addCleanup(r.close)
+        self.assertEqual(lock.main(["--root", r.dir, "generate"]), 0)
+        self.assertEqual(lock.main(["--root", r.dir, "generate", "--check"]), 0)
+        with open(os.path.join(r.dir, "lock.MODULE.bazel"), "a") as f:
+            f.write("# hand edit\n")
+        self.assertEqual(lock.main(["--root", r.dir, "generate", "--check"]), 1)
+
+    def test_committed_generated_file_is_current(self):
+        self.assertEqual(lock.main(["--root", ROOT, "generate", "--check"]), 0)
+
+    def test_dev_flags_use_override_module_only(self):
+        f = lock.dev_flags(self.mf(self.lockdoc(True)), ["theia=/w/theia"])
+        self.assertIn("--override_module=artheia=/w/theia/artheia", f)
+        self.assertIn("--lockfile_mode=update", f)
+
+
+def git(d, *a):
+    return subprocess.run(["git", "-C", d] + list(a), check=True, capture_output=True, text=True).stdout.strip()
+
+
+def make_repo(d, files):
+    os.makedirs(d, exist_ok=True)
+    git(d, "init", "-q", "-b", "main")
+    for p, t in files.items():
+        os.makedirs(os.path.dirname(os.path.join(d, p)) or d, exist_ok=True)
+        open(os.path.join(d, p), "w").write(t)
+    git(d, "add", "-A")
+    git(d, "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "init")
+    return git(d, "rev-parse", "HEAD")
+
+
+class CheckoutTest(Case):
+    def setUp(self):
+        self.ws = tempfile.mkdtemp(prefix="chariot-ws-")
+        self.addCleanup(shutil.rmtree, self.ws, True)
+
+    def run_check(self, files, role="component", sha=None, mutate=None):
+        d = os.path.join(self.ws, "chariot-motion")
+        head = make_repo(d, files)
+        if mutate:
+            mutate(d)
+        m = self.mf(base_lock([src("chariot-motion", role=role, sha=sha or head, modules={"chariot_motion": "."}),
+                               src("chariot-spatial", modules={"chariot_spatial": "."}),
+                               src("chariot-workbench", role="workbench", modules={"chariot_workbench": "."})]))
+        os.makedirs(os.path.join(self.ws, "chariot-spatial"), exist_ok=True)
+        return [e for e in lock.check_checkout(m, self.ws) if "chariot-motion" in e]
+
+    MOD = 'module(name = "chariot_motion", version = "0.0.0")\nbazel_dep(name = "chariot_spatial", version = "0.0.0")\n'
+
+    def test_clean_pinned_checkout_passes(self):
+        self.assertEqual(self.run_check({"MODULE.bazel": self.MOD, ".bazelversion": "9.1.1\n"}), [])
+
+    def test_mismatched_head_fails(self):
+        self.assertFails(self.run_check({"MODULE.bazel": self.MOD}, sha="c" * 40), "!= locked")
+
+    def test_dirty_tree_fails(self):
+        e = self.run_check({"MODULE.bazel": self.MOD},
+                           mutate=lambda d: open(os.path.join(d, "x.txt"), "w").write("x"))
+        self.assertFails(e, "dirty")
+
+    def test_bazelversion_drift_fails(self):
+        self.assertFails(self.run_check({"MODULE.bazel": self.MOD, ".bazelversion": "9.1.0\n"}), ".bazelversion 9.1.0")
+
+    def test_unlisted_bazel_dep_fails(self):
+        mod = self.MOD + 'bazel_dep(name = "chariot_workbench", version = "0.0.0")\n'
+        self.assertFails(self.run_check({"MODULE.bazel": mod}), "bazel_dep 'chariot_workbench'")
+
+    def test_tracked_local_path_override_fails(self):
+        mod = self.MOD + 'local_path_override(module_name = "chariot_spatial", path = "../spatial")\n'
+        self.assertFails(self.run_check({"MODULE.bazel": mod}), "local_path_override")
+
+    def test_wrong_module_name_fails(self):
+        self.assertFails(self.run_check({"MODULE.bazel": 'module(name = "other")\n'}), "does not declare module")
+
+    def test_submodule_in_chariot_repository_fails(self):
+        sub = os.path.join(self.ws, "subsrc")
+        make_repo(sub, {"f": "x"})
+
+        def add_sub(d):
+            subprocess.run(["git", "-C", d, "-c", "protocol.file.allow=always", "submodule", "add", "-q",
+                            sub, "ext"], check=True, capture_output=True)
+            git(d, "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "sub")
+        d = os.path.join(self.ws, "chariot-motion")
+        e = self.run_check({"MODULE.bazel": self.MOD}, mutate=add_sub)
+        # HEAD moved by the submodule commit; the submodule rule must fire regardless
+        self.assertFails(e, "carry no submodules")
+
+
+@unittest.skipUnless(shutil.which("bazel") and os.environ.get("CHARIOT_BAZEL_TESTS") == "1",
+                     "set CHARIOT_BAZEL_TESTS=1 to run the Bazel cases")
+class BazelTest(Case):
+    """End to end with file:// remotes: generated git_override resolution, actual query edges,
+    and lockfile drift on a cold cache."""
+
+    def setUp(self):
+        self.t = tempfile.mkdtemp(prefix="chariot-bzl-")
+        self.addCleanup(shutil.rmtree, self.t, True)
+
+    def bazel(self, cwd, *args, out_root=None):
+        cmd = ["bazel", "--output_user_root=%s" % (out_root or os.path.join(self.t, ".ob"))] + list(args)
+        return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+
+    def lib_repo(self, name, mod, pkg, deps=(), sub="."):
+        files = {
+            os.path.join(sub, "MODULE.bazel"): 'module(name = "%s", version = "0.0.0")\nbazel_dep(name = "rules_cc", version = "0.2.4")\n' % mod
+            + "".join('bazel_dep(name = "%s", version = "0.0.0")\n' % m for m, _ in deps),
+            os.path.join(sub, pkg, "BUILD.bazel"): 'load("@rules_cc//cc:defs.bzl", "cc_library")\n'
+            'cc_library(name = "lib", hdrs = ["%s.h"], deps = [%s], visibility = ["//visibility:public"])\n'
+            % (pkg, ", ".join('"@%s//%s:lib"' % (m, p) for m, p in deps)),
+            os.path.join(sub, pkg, pkg + ".h"): "#pragma once\n",
+        }
+        return make_repo(os.path.join(self.t, name), files)
+
+    def test_generated_resolution_builds_and_edges_check(self):
+        sp = self.lib_repo("spatial", "chariot_spatial", "spr", sub="mod")
+        mo = self.lib_repo("motion", "chariot_motion", "control", deps=[("chariot_spatial", "spr")])
+        root = os.path.join(self.t, "master")
+        r = Root(base_lock([
+            src("chariot-spatial", modules={"chariot_spatial": "mod"}, sha=sp, remote="file://%s/spatial" % self.t),
+            src("chariot-motion", modules={"chariot_motion": "."}, sha=mo, remote="file://%s/motion" % self.t)]))
+        self.addCleanup(r.close)
+        shutil.copytree(r.dir, root)
+        open(os.path.join(root, "MODULE.bazel"), "w").write(
+            'module(name = "chariot")\nbazel_dep(name = "rules_cc", version = "0.2.4")\n'
+            'bazel_dep(name = "chariot_motion", version = "0.0.0")\n'
+            'bazel_dep(name = "chariot_spatial", version = "0.0.0")\ninclude("//:lock.MODULE.bazel")\n')
+        open(os.path.join(root, "BUILD.bazel"), "w").write(
+            'load("@rules_cc//cc:defs.bzl", "cc_library")\n'
+            'cc_library(name = "app", deps = ["@chariot_motion//control:lib"])\n')
+        self.assertEqual(lock.main(["--root", root, "generate"]), 0)
+        b = self.bazel(root, "build", "--lockfile_mode=update", "//:app")
+        self.assertEqual(b.returncode, 0, b.stderr[-2000:])
+        mf = lock.Manifests(root)
+        self.assertEqual(lock.check_edges(mf, lock.bazel_edges(root, "//:app")), [])
+        # the same graph with the direct edge removed from the allowlist must fail
+        mf.deps["allow"] = [x for x in mf.deps["allow"] if x["from"] != "chariot-motion"]
+        self.assertFails(lock.check_edges(mf, lock.bazel_edges(root, "//:app")), "not in dependencies.yaml")
+        self.bazel(root, "shutdown")
+
+    def test_input_missing_from_reviewed_lockfile_fails(self):
+        root = os.path.join(self.t, "m")
+        os.makedirs(root)
+        open(os.path.join(root, ".bazelversion"), "w").write("9.1.1\n")
+        open(os.path.join(root, "MODULE.bazel"), "w").write('module(name = "m")\n')
+        open(os.path.join(root, "BUILD.bazel"), "w").write("")
+        b = self.bazel(root, "build", "--lockfile_mode=update", "//...")
+        self.assertEqual(b.returncode, 0, b.stderr[-2000:])
+        with open(os.path.join(root, "MODULE.bazel"), "a") as f:  # a new transitive input, not reviewed
+            f.write('bazel_dep(name = "rules_cc", version = "0.2.4")\n')
+        b = self.bazel(root, "build", "--lockfile_mode=error", "//...")
+        self.assertNotEqual(b.returncode, 0)
+        self.assertIn("lockfile", b.stderr.lower())
+        self.bazel(root, "shutdown")
+
+    def test_registry_drift_fails_on_cold_cache_with_lockfile(self):
+        reg = os.path.join(self.t, "srv")
+        os.makedirs(os.path.join(reg, "reg", "modules", "foo", "1.0"))
+        open(os.path.join(reg, "reg", "bazel_registry.json"), "w").write("{}")
+        open(os.path.join(reg, "reg", "modules", "foo", "metadata.json"), "w").write('{"versions":["1.0"]}')
+        class Quiet(SimpleHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+        srv = HTTPServer(("127.0.0.1", 0), partial(Quiet, directory=reg))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        url = "http://127.0.0.1:%d" % srv.server_port
+
+        def publish(content):
+            import base64, hashlib, tarfile, io
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+                for n, t in (("foo/MODULE.bazel", 'module(name = "foo", version = "1.0")\n'),
+                             ("foo/BUILD.bazel", 'filegroup(name = "f", srcs = ["v.txt"], visibility = ["//visibility:public"])\n'),
+                             ("foo/v.txt", content)):
+                    data = t.encode()
+                    ti = tarfile.TarInfo(n)
+                    ti.size = len(data)
+                    tf.addfile(ti, io.BytesIO(data))
+            open(os.path.join(reg, "foo.tgz"), "wb").write(buf.getvalue())
+            h = base64.b64encode(hashlib.sha256(buf.getvalue()).digest()).decode()
+            open(os.path.join(reg, "reg", "modules", "foo", "1.0", "MODULE.bazel"), "w").write('module(name = "foo", version = "1.0")\n')
+            json.dump({"url": url + "/foo.tgz", "integrity": "sha256-" + h, "strip_prefix": "foo"},
+                      open(os.path.join(reg, "reg", "modules", "foo", "1.0", "source.json"), "w"))
+
+        root = os.path.join(self.t, "root")
+        os.makedirs(root)
+        open(os.path.join(root, ".bazelversion"), "w").write("9.1.1\n")
+        open(os.path.join(root, "MODULE.bazel"), "w").write('module(name = "root")\nbazel_dep(name = "foo", version = "1.0")\n')
+        open(os.path.join(root, "BUILD.bazel"), "w").write('filegroup(name = "r", srcs = ["@foo//:f"])\n')
+        regs = ["--registry=%s/reg" % url, "--registry=https://bcr.bazel.build"]
+        publish("A\n")
+        b = self.bazel(root, "build", "--lockfile_mode=update", *regs, "//:r")
+        self.assertEqual(b.returncode, 0, b.stderr[-2000:])
+        self.bazel(root, "shutdown")
+        publish("B\n")  # registry content changes, no pin edits
+        cold = os.path.join(self.t, ".cold")
+        b = self.bazel(root, "build", "--lockfile_mode=error", *regs, "//:r", out_root=cold)
+        self.assertNotEqual(b.returncode, 0)
+        self.assertIn("Checksum was", b.stderr)
+        self.bazel(root, "shutdown", out_root=cold)
+
+
+if __name__ == "__main__":
+    unittest.main()
