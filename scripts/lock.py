@@ -287,7 +287,9 @@ def online_check(mf):
     errs = []
     for sid, s in sorted(mf.sources.items()):
         with tempfile.TemporaryDirectory() as d:
-            run = lambda *a: subprocess.run(["git", "-C", d] + list(a), capture_output=True, text=True)
+            # no background maintenance after a fetch: it would still write into d while d is removed
+            run = lambda *a: subprocess.run(["git", "-C", d, "-c", "gc.auto=0", "-c", "maintenance.auto=false"] + list(a),
+                                            capture_output=True, text=True)
             run("init", "-q", "--bare")
             r = run("fetch", "-q", "--filter=tree:0", s["remote"],
                     "+refs/heads/*:refs/remotes/o/*", "+refs/tags/*:refs/tags/*")
