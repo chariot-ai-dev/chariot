@@ -265,7 +265,7 @@ def online_check(mf):
         with tempfile.TemporaryDirectory() as d:
             run = lambda *a: subprocess.run(["git", "-C", d] + list(a), capture_output=True, text=True)
             run("init", "-q", "--bare")
-            r = run("fetch", "-q", "--filter=blob:none", s["remote"],
+            r = run("fetch", "-q", "--filter=tree:0", s["remote"],
                     "+refs/heads/*:refs/remotes/o/*", "+refs/tags/*:refs/tags/*")
             if r.returncode:
                 errs.append("source %s: cannot fetch %s: %s" % (sid, s["remote"], r.stderr.strip()[:200]))

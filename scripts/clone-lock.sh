@@ -1,7 +1,6 @@
 #!/bin/sh
 # Clone every source of a profile at its locked commit into WORKSPACE/<id> (ADR-006 check-checkout).
-# Usage: scripts/clone-lock.sh WORKSPACE [PROFILE]. Private remotes need git credentials
-# (CI: an x-access-token in GIT_CONFIG via CHARIOT_READ_TOKEN); none are written to disk here.
+# Usage: scripts/clone-lock.sh WORKSPACE [PROFILE]. Every remote is public: no credentials are needed.
 set -eu
 WS=$1; PROFILE=${2:-}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

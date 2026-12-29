@@ -1,30 +1,43 @@
 name: geometry
+# Every source is public and read anonymously. Pull requests come from anyone: no secrets, and never pull_request_target.
 on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  GIT_TERMINAL_PROMPT: "0"
 jobs:
   verify:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - run: python3 -m pip install --quiet pyyaml
       - run: python3 scripts/geometry.py verify
       - run: python3 -m unittest discover -s tests -p test_geometry.py -v
   regenerate:
-    # chariot-device is private: without CHARIOT_READ_TOKEN this job reports NOT RUN (a warning), never PASS.
-    # The consumers' own files are not checked here: chariot_ws is not in the source lock, and the
-    # locked ArduPilot fork still differs from the generated values (geometry.py check ardupilot).
+    # The generated files against the locked chariot-device, and the locked ArduPilot fork against the generated files.
+    # The fork still differs in track and wheel radius: the test expects exactly those two differences, so it fails
+    # when the fork or its pin moves. Once the fork is right, run `geometry.py check ardupilot` here instead.
+    # chariot_ws, the third consumer, is not in the source lock and not checked.
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - run: python3 -m pip install --quiet pyyaml
-      - name: regenerate from the locked chariot-device
-        env:
-          TOKEN: ${{ secrets.CHARIOT_READ_TOKEN }}
+      - name: fetch the locked chariot-device and ArduPilot commits
         run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::warning::geometry regeneration NOT RUN: CHARIOT_READ_TOKEN secret not set (private source)"
-            exit 0
-          fi
-          git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
-          ws=$(mktemp -d)
-          scripts/clone-lock.sh "$ws" device-scope
-          python3 scripts/geometry.py generate --check --device "$ws/chariot-device"
+          scripts/clone-lock.sh "$RUNNER_TEMP/ws" device-scope
+          read -r remote sha < <(python3 -c '
+          import json
+          print(*[(s["remote"], s["sha"]) for s in json.load(open("manifests/sources.lock.json"))["sources"] if s["id"] == "ardupilot"][0])')
+          git init -q "$RUNNER_TEMP/ardupilot"
+          git -C "$RUNNER_TEMP/ardupilot" fetch -q --depth=1 "$remote" "$sha"
+      - run: python3 scripts/geometry.py generate --check --device "$RUNNER_TEMP/ws/chariot-device"
+      - name: test against both checkouts
+        run: |
+          export CHARIOT_DEVICE_DIR="$RUNNER_TEMP/ws/chariot-device" CHARIOT_ARDUPILOT_DIR="$RUNNER_TEMP/ardupilot"
+          python3 -m unittest discover -s tests -p test_geometry.py -v

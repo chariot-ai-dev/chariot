@@ -13,7 +13,7 @@
 
 Baseline builds use `--lockfile_mode=error` (`.bazelrc`), so the tracked `MODULE.bazel.lock` pins registry content and drift fails on a cold cache. Baseline mode accepts only `https://` registries: Bazel records no hashes for `file://` ones. Tests: `python3 -m unittest discover -s tests`, plus `CHARIOT_BAZEL_TESTS=1` for the Bazel end-to-end cases.
 
-`clone-lock.sh WORKSPACE [PROFILE]` clones each selected source at its locked commit (with submodules where `init_submodules`; for an external source those its inventory requires) for `check-checkout`. CI runs it per profile when the `CHARIOT_READ_TOKEN` secret is set; otherwise the job reports NOT RUN.
+`clone-lock.sh WORKSPACE [PROFILE]` clones each selected source at its locked commit (with submodules where `init_submodules`; for an external source those its inventory requires) for `check-checkout`. Every remote is public, so it needs no credentials. CI clones all sources once and runs `check-checkout` for every profile.
 
 An **external** source is a third-party fork the project pins but does not own. It is no platform: only the sources in its `consumers` may depend on it, not the master either, and a profile that selects it must also select a consumer. It may carry submodules, each with its commit and remote:
 
@@ -35,7 +35,7 @@ The inventory is recursive and complete. An entry with `absent` (a reason) must 
 
 chariot-firmware builds without the master, from its own `build/inputs.lock`. Its `git` rows and the external sources whose consumer is chariot-firmware must name the same remotes, commits and required submodules; one more or one less on either side fails. The build container (`image`) and the Zephyr tag (`tag`) are pinned only in `inputs.lock`: this lock has no entry for them, and the check prints them as a NOTE.
 
-In CI this runs in the `checkout` job, which reports NOT RUN until the `CHARIOT_READ_TOKEN` secret exists, because chariot-firmware is private. Until then, run it by hand with every pin change.
+CI runs this in the `checkout` job.
 
 To move a pin (an ArduPilot commit, for example):
 

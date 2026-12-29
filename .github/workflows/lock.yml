@@ -1,33 +1,37 @@
 name: lock
+# Every source is public and read anonymously. Pull requests come from anyone: no secrets, and never pull_request_target.
 on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  GIT_TERMINAL_PROMPT: "0"
 jobs:
   validate:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - run: python3 -m pip install --quiet pyyaml jsonschema
-      - run: python3 scripts/lock.py validate
+      - run: python3 scripts/lock.py validate --online
       - run: python3 scripts/lock.py generate --check
       - run: python3 -m unittest discover -s tests -v
   checkout:
-    # ADR-006 check-checkout on clean clones of every profile's pinned sources. Private
-    # chariot-ai-dev remotes need the org read token as the CHARIOT_READ_TOKEN secret; without
-    # it this job reports NOT RUN (a warning), never PASS.
+    # ADR-006 check-checkout: every pinned source cloned once, then checked under each profile.
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - run: python3 -m pip install --quiet pyyaml jsonschema
-      - name: clone and check each profile
-        env:
-          TOKEN: ${{ secrets.CHARIOT_READ_TOKEN }}
+      - name: clone every locked source
+        run: scripts/clone-lock.sh "$RUNNER_TEMP/ws"
+      - name: check each profile
         run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::warning::check-checkout NOT RUN: CHARIOT_READ_TOKEN secret not set (private sources)"
-            exit 0
-          fi
-          git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
           for p in manifests/profiles/*.yaml; do
-            name=$(basename "$p" .yaml); ws=$(mktemp -d)
-            scripts/clone-lock.sh "$ws" "$name"
-            python3 scripts/lock.py check-checkout --workspace "$ws" --profile "$name"
+            name=$(basename "$p" .yaml)
+            echo "== $name"
+            python3 scripts/lock.py check-checkout --workspace "$RUNNER_TEMP/ws" --profile "$name"
           done
