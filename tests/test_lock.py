@@ -412,9 +412,10 @@ class ExternalTest(Case):
         mod = 'module(name = "%s", version = "0.0.0")\nbazel_dep(name = "fork", version = "0.0.0")\n'
         m = self.mf(base_lock([
             external(modules={"fork": "."}, sha=make_repo(os.path.join(ws, "fork"), {"MODULE.bazel": 'module(name = "fork")\n'})),
-            dict(self.FW, sha=make_repo(os.path.join(ws, "chariot-firmware"), {"MODULE.bazel": mod % "chariot_firmware"})),
+            dict(self.FW, sha=make_repo(os.path.join(ws, "chariot-firmware"), {"MODULE.bazel": mod % "chariot_firmware",
+                                                                                         "build/inputs.lock": ""})),
             dict(self.HMI, sha=make_repo(os.path.join(ws, "chariot-hmi"), {"MODULE.bazel": mod % "chariot_hmi"}))]))
-        self.assertEqual(lock.check_checkout(m, ws),
+        self.assertEqual([e for e in lock.check_checkout(m, ws) if "bazel_dep" in e],
                          ["checkout chariot-hmi: bazel_dep 'fork': not a consumer of external fork"])
 
     def test_bazel_module_with_submodules_is_blocked(self):
@@ -764,6 +765,106 @@ class ExternalSubmodulesTest(Case):
     def test_same_checkout_under_a_chariot_role_still_fails(self):
         s = src("fork", role="firmware", sha=self.head)
         self.assertFails(lock.check_checkout(self.mf(base_lock([s])), self.ws), "carry no submodules")
+
+
+class FirmwareInputsTest(Case):
+    """chariot-firmware's build/inputs.lock and the master lock name the same inputs."""
+    AP, WAF, MAV, PY, Z = ("https://github.com/org/%s.git" % n for n in ("ap", "waf", "mav", "py", "z"))
+    ROWS = [("git", "ap", AP, "1" * 40, "1"),
+            ("git", "ap/modules/waf", WAF, "2" * 40, "1"),
+            ("git", "ap/modules/mav", MAV, "3" * 40, "1"),
+            ("git", "ap/modules/mav/py", PY, "4" * 40, "1"),
+            ("git", "ws/zephyr", Z, "5" * 40, "44"),
+            ("tag", "ws/zephyr", "https://github.com/up/z.git", "v4.5.0", "6" * 40),
+            ("image", "org/box:v1", "sha256:" + "7" * 64, "sha256:" + "8" * 64)]
+
+    def setUp(self):
+        self.ws = tempfile.mkdtemp(prefix="chariot-ws-")
+        self.addCleanup(shutil.rmtree, self.ws, True)
+        self.d = os.path.join(self.ws, "chariot-firmware")
+
+    def sources(self):
+        links = {"modules/waf": {"sha": "2" * 40, "remote": self.WAF},
+                 "modules/mav": {"sha": "3" * 40, "remote": self.MAV},
+                 "modules/mav/py": {"sha": "4" * 40, "remote": self.PY},
+                 "modules/zephyr": {"sha": "9" * 40, "remote": "https://github.com/up/z.git", "absent": "wrong tree"}}
+        return [external("ap", sha="1" * 40, remote=self.AP, links=links), external("zephyr", sha="5" * 40, remote=self.Z)]
+
+    def lockdoc(self, rows=None, sources=None, text=None):
+        if text is None:
+            text = "# comment\n" + "".join("\t".join(r) + "\n" for r in (self.ROWS if rows is None else rows))
+        shutil.rmtree(self.d, True)
+        head = make_repo(self.d, {"build/inputs.lock": text})
+        return base_lock([src("chariot-firmware", role="firmware", sha=head)] + (sources or self.sources()))
+
+    def check(self, notes=None, **kw):
+        m = self.mf(self.lockdoc(**kw))
+        return lock.check_firmware_inputs(m, self.d, m.sources, notes)
+
+    def row(self, path, **kw):
+        """ROWS with one git row's remote or sha replaced."""
+        return [(k, p, kw.get("remote", u), kw.get("sha", c), *x) if (k, p) == ("git", path) else (k, p, u, c, *x)
+                for k, p, u, c, *x in self.ROWS]
+
+    def test_equal_files_pass_and_the_uncovered_rows_are_named(self):
+        notes = []
+        self.assertEqual(self.check(notes), [])
+        self.assertEqual(len(notes), 2, notes)
+        self.assertIn("tag ws/zephyr", notes[0])
+        self.assertIn("image org/box:v1", notes[1])
+        self.assertEqual(lock.validate(self.mf(self.lockdoc())), [])
+
+    def test_a_moved_commit_fails_at_every_level(self):
+        for path in ("ap", "ap/modules/waf", "ap/modules/mav/py", "ws/zephyr"):
+            e = self.check(rows=self.row(path, sha="e" * 40))
+            self.assertEqual(len(e), 1, e)
+            self.assertFails(e, "build/inputs.lock: %s is " % path)
+
+    def test_a_changed_remote_fails(self):
+        self.assertFails(self.check(rows=self.row("ap/modules/waf", remote="https://evil.example/waf.git")),
+                         "ap/modules/waf is https://evil.example/waf.git")
+        e = self.check(rows=self.row("ws/zephyr", remote="https://evil.example/z.git"))
+        self.assertFails(e, "no row for source zephyr")
+        self.assertFails(e, "ws/zephyr (https://evil.example/z.git) is no external source")
+
+    def test_required_submodules_must_be_the_same_set(self):
+        no_waf = [r for r in self.ROWS if r[1] != "ap/modules/waf"]
+        self.assertFails(self.check(rows=no_waf), "ap/modules/waf is not listed")
+        extra = self.ROWS + [("git", "ap/modules/zephyr", "https://github.com/up/z.git", "9" * 40, "1")]
+        self.assertFails(self.check(rows=extra), "source ap requires no such submodule")   # absent in the master
+        s = self.sources()
+        s[0]["gitlinks"]["modules/waf"]["absent"] = "no longer needed"
+        self.assertFails(self.check(sources=s), "source ap requires no such submodule")
+
+    def test_a_source_on_one_side_only_fails(self):
+        self.assertFails(self.check(rows=[r for r in self.ROWS if r[1] != "ws/zephyr"]), "no row for source zephyr")
+        self.assertFails(self.check(sources=self.sources()[:1]), "ws/zephyr (%s) is no external source" % self.Z)
+        other = self.sources() + [external("theirs", consumers=["chariot-hmi"])]
+        self.assertEqual(self.check(sources=other), [])   # another consumer's source is not a firmware input
+
+    def test_unreadable_input_fails(self):
+        self.assertFails(self.check(text="git ap %s\n" % self.AP), "inputs.lock:1: not a git, tag or image row")
+        self.assertFails(self.check(rows=self.ROWS + [("blob", "x", "y", "z")]), "not a git, tag or image row")
+        self.assertFails(self.check(rows=self.ROWS + [self.ROWS[1]]), "ap/modules/waf is listed twice")
+        self.assertFails(self.check(rows=self.ROWS + [("git", "ap2") + self.ROWS[0][2:]]), "ap and ap2 have the same remote")
+        m = self.mf(self.lockdoc())
+        m.sources["chariot-firmware"]["sha"] = "f" * 40
+        self.assertFails(lock.check_firmware_inputs(m, self.d, m.sources), "cannot read")
+
+    def test_check_checkout_and_the_command_run_it(self):
+        for rows, bad in ((self.ROWS, 0), (self.row("ap", sha="e" * 40), 1)):
+            r = Root(self.lockdoc(rows=rows), profiles={"fw": {"sources": ["chariot-firmware", "ap", "zephyr"]},
+                                                        "partial": {"sources": ["chariot-firmware", "ap"]}})
+            self.addCleanup(r.close)
+            hits = lambda p: [e for e in lock.check_checkout(r.mf(), self.ws, profile=p) if "inputs.lock" in e]
+            self.assertEqual(len(hits("fw")), bad)
+            self.assertFails(hits("partial"), "ws/zephyr")   # a profile without all the inputs is not closed
+            self.assertEqual(lock.main(["--root", r.dir, "check-inputs", "--firmware", self.d]), bad)
+
+    def test_edits_in_the_working_tree_have_no_influence(self):
+        m = self.mf(self.lockdoc())
+        open(os.path.join(self.d, "build", "inputs.lock"), "w").write("")
+        self.assertEqual(lock.check_firmware_inputs(m, self.d, m.sources), [])
 
 
 @unittest.skipUnless(shutil.which("bazel") and os.environ.get("CHARIOT_BAZEL_TESTS") == "1",

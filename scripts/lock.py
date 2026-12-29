@@ -5,6 +5,7 @@
   lock.py generate [--check] [--profile P] [--out F] write (or compare) lock.MODULE.bazel
   lock.py check-checkout --workspace DIR            pinned checkouts: HEAD, clean, submodules,
                                                     .bazelversion, declared bazel_deps
+  lock.py check-inputs --firmware DIR               the locked chariot-firmware's build/inputs.lock vs this lock
   lock.py edges [--profile NAME] [--scope S] [--query FILE [--kinds FILE]]
                                                     direct cross-repo edges and rule kinds vs allowlist
   lock.py dev-flags --dev ID=PATH...                --override_module flags for .bazelrc.user
@@ -506,6 +507,60 @@ def check_external_submodules(d, remote, want):
     return errs
 
 
+FIRMWARE_ID, FIRMWARE_INPUTS = "chariot-firmware", "build/inputs.lock"
+
+
+def check_firmware_inputs(mf, d, source_ids, notes=None):
+    """chariot-firmware builds without the master, from its own build/inputs.lock. That file and this
+    lock must name the same inputs: every external source of the firmware in `source_ids`, and every
+    submodule its inventory requires, is one `git` row with the same remote and commit, and no other
+    `git` row exists. Read from the locked commit in `d`, not from its working tree."""
+    ref = "%s:%s" % (mf.sources[FIRMWARE_ID]["sha"], FIRMWARE_INPUTS)
+    r = subprocess.run(["git", "-C", d, "show", ref], capture_output=True, text=True)
+    if r.returncode:
+        return ["%s: cannot read %s: %s" % (FIRMWARE_ID, ref, r.stderr.strip()[:200])]
+    errs, rows = [], {}
+    for n, line in enumerate(r.stdout.splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        f = line.split("\t")
+        if f[0] in ("tag", "image"):
+            if notes is not None:
+                notes.append("%s: %s %s is pinned only there; this lock does not check it" % (FIRMWARE_INPUTS, f[0], " ".join(f[1:])))
+        elif f[0] != "git" or len(f) != 5:
+            errs.append("%s:%d: not a git, tag or image row" % (FIRMWARE_INPUTS, n))
+        elif f[1] in rows:
+            errs.append("%s:%d: %s is listed twice" % (FIRMWARE_INPUTS, n, f[1]))
+        else:
+            rows[f[1]] = (f[2], f[3])
+    # A row below another row's path is a submodule of it. Sources have no path here: match them by remote.
+    top = {p: min((q for q in rows if (p + "/").startswith(q + "/")), key=len) for p in rows}
+    by_remote = {}
+    for p in sorted(rows):
+        if top[p] == p and by_remote.setdefault(rows[p][0], p) != p:
+            errs.append("%s: %s and %s have the same remote" % (FIRMWARE_INPUTS, by_remote[rows[p][0]], p))
+    for sid in sorted(source_ids):
+        s = mf.sources[sid]
+        if s["role"] != "external" or FIRMWARE_ID not in s.get("consumers", []):
+            continue
+        root = by_remote.pop(s["remote"], None)
+        if root is None:
+            errs.append("%s: no row for source %s (%s)" % (FIRMWARE_INPUTS, sid, s["remote"]))
+            continue
+        want = {root + "/" + p: (g["remote"], g["sha"]) for p, g in s.get("gitlinks", {}).items() if "absent" not in g}
+        want[root] = (s["remote"], s["sha"])
+        have = {p: v for p, v in rows.items() if top[p] == root}
+        for p in sorted(set(want) | set(have)):
+            if want.get(p) != have.get(p):
+                errs.append("%s: %s is %s, source %s requires %s" % (
+                    FIRMWARE_INPUTS, p, _redact(" ".join(have.get(p, ("not listed",)))), sid,
+                    " ".join(want.get(p, ("no such submodule",)))))
+    for remote, p in sorted(by_remote.items()):
+        errs.append("%s: %s (%s) is no external source of the firmware in this selection" % (
+            FIRMWARE_INPUTS, p, _redact(remote)))
+    return errs
+
+
 def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=None):
     """workspace/<id> must be a clean checkout of the pinned commit, for every selected source."""
     errs = []
@@ -530,6 +585,8 @@ def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=
             errs.append("checkout %s: HEAD %s != locked %s" % (sid, head or "?", s["sha"]))
         if git("status", "--porcelain", "--ignore-submodules=none").stdout.strip():
             errs.append("checkout %s: working tree is dirty" % sid)
+        if sid == FIRMWARE_ID:
+            errs += check_firmware_inputs(mf, d, sel.sources, notes)
         if s["role"] == "external":
             errs += ["checkout %s: %s" % (sid, e) for e in check_external_submodules(d, s["remote"], s.get("gitlinks", {}))]
             sub = []
@@ -844,6 +901,8 @@ def main(argv=None):
     c = sp.add_parser("check-checkout")
     c.add_argument("--workspace", required=True)
     c.add_argument("--profile")
+    ci = sp.add_parser("check-inputs")
+    ci.add_argument("--firmware", required=True, help="any clone of chariot-firmware that has the locked commit")
     e = sp.add_parser("edges")
     e.add_argument("--profile")
     e.add_argument("--query", help="saved `bazel cquery --output=graph` text instead of running bazel")
@@ -875,6 +934,14 @@ def main(argv=None):
         if a.cmd == "check-checkout":
             notes = []
             rc = report(check_checkout(mf, a.workspace, profile=a.profile, notes=notes), "check-checkout")
+            for n in notes:
+                print("NOTE " + n)
+            return rc
+        if a.cmd == "check-inputs":
+            if FIRMWARE_ID not in mf.sources:
+                raise LockError("%s is not in the lock" % FIRMWARE_ID)
+            notes = []
+            rc = report(check_firmware_inputs(mf, a.firmware, mf.sources, notes), "check-inputs")
             for n in notes:
                 print("NOTE " + n)
             return rc

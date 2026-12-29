@@ -7,6 +7,7 @@
 | `lock.py validate [--online] [--profile P]` | schema, unique ids, credential-free remotes, profile closure, one provider per module per profile, allowlist DAG; `--online`: each SHA exists and is on a branch or tag of its remote |
 | `lock.py generate [--check] [--profile P] [--out F]` | writes `lock.MODULE.bazel` for one selection (one `git_override` per selected module, one `http_archive`/`http_file` per selected Bazel artefact), deterministic. Without `--profile`, the whole lock must have one provider per module. `--check` fails if stale. |
 | `lock.py check-checkout --workspace DIR [--profile P]` | `DIR/<id>` at the locked commit, clean, no submodules in chariot repos, matching `.bazelversion` (components; a platform's own is recorded as a note), submodules equal to the `gitlinks` inventory (for an external source, each nested commit and remote, recursively), declared `bazel_dep`s allowlisted, no tracked `local_path_override` |
+| `lock.py check-inputs --firmware DIR` | the locked chariot-firmware's `build/inputs.lock` against this lock (see below); `DIR` is any clone that has the locked commit. `check-checkout` runs the same check when chariot-firmware is selected |
 | `lock.py edges --profile P [--scope ROOT] [--query FILE [--kinds FILE]]` | the **configured** graph (`bazel cquery deps(<roots>)`) of the profile's `edge_roots`, or of `--scope`. It FAILS when the graph is empty, misses a root, or reaches no node of a selected source, and prints the node, edge and cross-source counts. Every direct cross-repo edge must be allowlisted at target level, and its target must be of the entry's kind (`pure-library`: a `cc_library`); a saved graph (`--query`) needs its `--output=label_kind` text (`--kinds`) for that; it also checks repository cycles and forbidden reach (production to workbench, testing or learning). With no roots it is BLOCKED: an unscoped `//...` of the master checks nothing |
 | `lock.py dev-flags --dev ID=PATH` | `--override_module` lines for an untracked `.bazelrc.user`; developer builds are never evidence |
 
@@ -29,6 +30,20 @@ An **external** source is a third-party fork the project pins but does not own. 
 ```
 
 The inventory is recursive and complete. An entry with `absent` (a reason) must not be checked out, and its own submodules are not listed; every other entry must be. `clone-lock.sh` initialises only the others.
+
+### Firmware pins
+
+chariot-firmware builds without the master, from its own `build/inputs.lock`. Its `git` rows and the external sources whose consumer is chariot-firmware must name the same remotes, commits and required submodules; one more or one less on either side fails. The build container (`image`) and the Zephyr tag (`tag`) are pinned only in `inputs.lock`: this lock has no entry for them, and the check prints them as a NOTE.
+
+In CI this runs in the `checkout` job, which reports NOT RUN until the `CHARIOT_READ_TOKEN` secret exists, because chariot-firmware is private. Until then, run it by hand with every pin change.
+
+To move a pin (an ArduPilot commit, for example):
+
+1. In chariot-firmware: change the row in `build/inputs.lock`, build, commit and push. The fork's commit must be pushed too.
+2. Here, in `manifests/sources.lock.json`: set `sha` of `ardupilot` and of `chariot-firmware`. A change in chariot-firmware alone needs only its own `sha`.
+3. `lock.py check-inputs --firmware <clone>`: names every row that still differs.
+4. `clone-lock.sh <new directory> firmware-scope`, then `lock.py check-checkout --workspace <that directory> --profile firmware-scope`: names every gitlink that moved. Correct it in `gitlinks`, and in `inputs.lock` if it is a required one.
+5. `lock.py validate --online` and `lock.py generate --check`. The generated Bazel files do not change: these sources have no Bazel module.
 
 One selection drives everything. `generate`, `check-checkout` and `edges` all use the same profile's sources and their unique module providers. An edge whose endpoint is a lock module outside the selection fails.
 
