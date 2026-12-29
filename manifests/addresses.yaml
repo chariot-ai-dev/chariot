@@ -1,2 +1,8 @@
 # TIPC service numbers and node ids: one owner per entry (ADR-005).
-addresses: []
+# `type` is the TIPC service type of a node (its .art `tipc type`); a `reserved` range is kept for nodes that have not
+# moved here yet and may not be used by anything else.
+addresses:
+  - {type: 0xD07D2601, node: MavCtrl, package: system.vehicle, owner: chariot-vehicle}
+  - {type: 0xD07D2602, node: MavLink, package: system.vehicle, owner: chariot-vehicle}
+reserved:
+  - {types: [0xD07D2701, 0xD07D2702, 0xD07D2703], owner: chariot-motion, for: "the wheelchair nodes of the prototype (system.wc)"}

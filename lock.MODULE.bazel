@@ -15,6 +15,13 @@ git_override(
     commit = "683ae6268cae371460c3b02baff3a8db65b3cfba",
 )
 
+# source chariot-vehicle (component)
+git_override(
+    module_name = "chariot_vehicle",
+    remote = "https://github.com/chariot-ai-dev/chariot-vehicle.git",
+    commit = "e798d285a5352f733d87887d4a7595f5018597f2",
+)
+
 # source theia (platform)
 git_override(
     module_name = "pero_theia",

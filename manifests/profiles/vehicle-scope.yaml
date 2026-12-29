@@ -1,0 +1,7 @@
+# Scoped migration profile: the vehicle connector, the contracts it speaks and its platform (ADR-006).
+# Passing it gives VT-01 evidence for this scope; it is not a V1/V2/V3 profile.
+profile: vehicle-scope
+sources: [theia, chariot-contracts, chariot-vehicle]
+artifacts: []
+# The dependency check (lock.py edges) covers the configured graph of these roots.
+edge_roots: ["@chariot_vehicle//..."]

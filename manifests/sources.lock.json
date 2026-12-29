@@ -42,6 +42,17 @@
       "notes": "spatial main 683ae62 (Apache-2.0 licence and migration record on top of 23213e0: P10 tests T8/T9 and SPR-EXTENSIONS \u00a76 from spr perception-ext, 2026-12-29)"
     },
     {
+      "id": "chariot-vehicle",
+      "remote": "https://github.com/chariot-ai-dev/chariot-vehicle.git",
+      "sha": "e798d285a5352f733d87887d4a7595f5018597f2",
+      "role": "component",
+      "modules": {
+        "chariot_vehicle": "."
+      },
+      "license_review": "pending",
+      "notes": "vehicle main e798d28 (the MAVLink connector from chariot_ws 7a03231, behaviour unchanged, 2026-12-29)"
+    },
+    {
       "id": "chariot-device",
       "remote": "https://github.com/chariot-ai-dev/chariot-device.git",
       "sha": "c1fb8605c1c37fb74cbedcd573e6173e8cfb913c",
