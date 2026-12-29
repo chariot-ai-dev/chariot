@@ -20,3 +20,14 @@ One selection drives everything. `generate`, `check-checkout` and `edges` all us
 - a profile without a reviewed resolution snapshot (which must be the enforced `MODULE.bazel.lock`);
 - a source that fetches submodules without a `gitlinks` inventory;
 - any `script` or `oci` artefact, whose verifier is not implemented yet.
+
+`geometry.py`: the chair geometry's derivatives ([config/geometry](../config/README.md)). It needs `pyyaml`.
+
+| Command | What it checks or writes |
+|---|---|
+| `geometry.py generate --device DIR [--check]` | writes `config/geometry/` from the locked chariot-device commit, read as a git object from `DIR`; `--check` fails if stale |
+| `geometry.py verify` | offline: the files match their manifest, the manifest matches the lock |
+| `geometry.py check ardupilot --tree DIR [--rev SHA]` | the fork's simulated chair against the generated values; `--rev` reads a commit without a checkout |
+| `geometry.py check chariot_ws --tree DIR` | the prototype workspace's plant file, camera rigs and WcTraj footprint defaults |
+
+A missing file or value is drift, not a skip. Differences listed in `KNOWN` are printed and pinned to their recorded value.

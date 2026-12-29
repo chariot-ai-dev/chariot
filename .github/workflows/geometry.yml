@@ -1,0 +1,29 @@
+name: geometry
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --quiet pyyaml
+      - run: python3 scripts/geometry.py verify
+      - run: python3 -m unittest discover -s tests -p test_geometry.py -v
+  regenerate:
+    # chariot-device is private: without CHARIOT_READ_TOKEN this job reports NOT RUN (a warning), never PASS.
+    # The consumers' own files are not checked here: the ArduPilot fork and chariot_ws are not in the source lock yet.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --quiet pyyaml
+      - name: regenerate from the locked chariot-device
+        env:
+          TOKEN: ${{ secrets.CHARIOT_READ_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::geometry regeneration NOT RUN: CHARIOT_READ_TOKEN secret not set (private source)"
+            exit 0
+          fi
+          git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
+          ws=$(mktemp -d)
+          scripts/clone-lock.sh "$ws" device-scope
+          python3 scripts/geometry.py generate --check --device "$ws/chariot-device"
