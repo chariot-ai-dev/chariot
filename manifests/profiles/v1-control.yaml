@@ -1,0 +1,12 @@
+# V1 control-only (CH-VV-001, ADR-003): the chair's software as the simulation without cameras runs it. No CARLA and no
+# visual model. Only what ships is here; the simulators, benches and tests are v1-control-sim.
+# A repository that is still a skeleton is here too; releases/ says what each one holds.
+profile: v1-control
+class: product  # the software of the chair
+sources: [theia, chariot-contracts, chariot-device, chariot-vehicle, chariot-spatial,
+          chariot-motion, chariot-perception, chariot-hmi,
+          chariot-intent, metis-lang, metispy, metis-agent, metis-worlds, metis-catalog,
+          chariot-firmware, ardupilot, zephyr, cmsis, cmsis_6, hal_ti, libmetal, open-amp]
+artifacts: []
+# The dependency check (lock.py edges) covers the configured graph of these roots.
+edge_roots: ["@chariot_contracts//...", "@chariot_spatial//...", "@chariot_vehicle//..."]

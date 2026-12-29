@@ -70,6 +70,16 @@ class Manifests:
                 if fn.endswith((".yaml", ".yml")):
                     p = load_yaml(os.path.join(pdir, fn))
                     self.profiles[p.get("profile", os.path.splitext(fn)[0])] = p
+        self.adds = {}      # profile -> what a `simulates` profile lists itself, beside the product's selection
+        for name, p in self.profiles.items():
+            if "simulates" in p:
+                product = self.profiles.get(p["simulates"]) or {}
+                self.adds[name] = {k: list(p.get(k) or []) for k in ("sources", "artifacts")}
+                for k in ("sources", "artifacts", "edge_roots"):
+                    own = p.get(k) or []
+                    p[k] = list(product.get(k) or []) + [i for i in own if i not in (product.get(k) or [])]
+                if not p["edge_roots"]:
+                    del p["edge_roots"]
 
     @property
     def sources(self):
@@ -138,6 +148,9 @@ def check_external(mf):
         for c in s.get("consumers", []):
             if mf.role_of(c) in ("external", "platform", "integration"):
                 errs.append("source %s: consumer %s has role %s" % (sid, c, mf.role_of(c)))
+        for path, g in sorted(s.get("gitlinks", {}).items()):
+            for c in sorted(set(g.get("only_for", [])) - set(s.get("consumers", []))):
+                errs.append("source %s: submodule %s is only for %s, which is no consumer" % (sid, path, c))
         if sid in implicit.get("ids", []) or any(a.get("to") == sid for a in mf.deps.get("allow", [])):
             errs.append("dependencies.yaml: %s is external: only the lock names its consumers" % sid)
     return errs
@@ -158,11 +171,34 @@ def is_product(mf, profile):
     return bool(profile) and mf.profiles[profile].get("class") == "product"
 
 
+def check_simulates(mf, name):
+    """A profile that `simulates` a product runs exactly the product's selection. What it adds is test-only,
+    or an external source that only test-only sources consume: a product part cannot hide in the simulation."""
+    p, product = mf.profiles[name], mf.profiles[name]["simulates"]
+    if p["class"] != "scope":
+        return ["simulates %s, so its class must be scope" % product]
+    if not is_product(mf, product) if product in mf.profiles else True:
+        return ["simulates %s, which is no product profile" % product]
+    errs, only = [], test_only_roles(mf)
+    for kind, have in (("source", mf.sources), ("artifact", mf.artifacts)):
+        for i in sorted(mf.adds[name][kind + "s"]):
+            if i in (mf.profiles[product].get(kind + "s") or []):
+                errs.append("%s %s comes with %s already" % (kind, i, product))
+            elif i in have and have[i]["role"] == "external" and all(
+                    mf.role_of(c) in only for c in have[i].get("consumers", [])):
+                continue
+            elif i in have and have[i]["role"] not in only:
+                errs.append("adds %s %s, whose role %s is not test-only: it belongs in %s" % (kind, i, have[i]["role"], product))
+    return errs
+
+
 def check_class(mf, name):
     """Every profile says what it is for: a `product` profile selects nothing test-only."""
     p = mf.profiles[name]
     if p.get("class") not in PROFILE_CLASSES:
         return ["class is %s, not one of: %s" % (p.get("class") or "missing", ", ".join(PROFILE_CLASSES))]
+    if name in mf.adds:
+        return check_simulates(mf, name)
     if p["class"] != "product":
         return []
     return ["class product selects %s %s, whose role %s is test-only" % (kind, i, have[i]["role"])
@@ -478,11 +514,11 @@ def _submodule_url(url, parent):
     return base + "/" + url
 
 
-def submodule_inventory(d, remote, absent=(), prefix=""):
+def submodule_inventory(d, remote, absent=(), prefix="", optional=()):
     """Every submodule of the checkout `d` of `remote`, recursively, as {path: {sha, remote}}, plus errors.
     Read from the gitlinks and .gitmodules of each HEAD commit; each nested checkout must match
     them: its HEAD, the remote it was fetched from (as configured, before any insteadOf), clean.
-    The paths in `absent` must not be checked out; every other one must be."""
+    The paths in `absent` must not be checked out, those in `optional` may be; every other one must be."""
     inv, errs = {}, []
     git = lambda c, *a: subprocess.run(["git", "-C", c] + list(a), capture_output=True, text=True)
     conf = defaultdict(dict)
@@ -506,7 +542,8 @@ def submodule_inventory(d, remote, absent=(), prefix=""):
                 errs.append("submodule %s is checked out, inventory says it is deliberately absent" % path)
             continue
         if not os.path.exists(os.path.join(sub, ".git")):    # else git would answer for the parent
-            errs.append("submodule %s is not checked out" % path)
+            if path not in optional:
+                errs.append("submodule %s is not checked out" % path)
             continue
         head = git(sub, "rev-parse", "HEAD").stdout.strip()
         if head != sha:
@@ -518,14 +555,16 @@ def submodule_inventory(d, remote, absent=(), prefix=""):
         st = git(sub, "status", "--porcelain", "--ignore-submodules=none")
         if st.returncode or st.stdout.strip():
             errs.append("submodule %s: working tree is dirty" % path)
-        deeper, more = submodule_inventory(sub, url, absent, path + "/")
+        deeper, more = submodule_inventory(sub, url, absent, path + "/", optional)
         inv.update(deeper)
         errs += more
     return inv, errs
 
 
-def check_external_submodules(d, remote, want):
-    have, errs = submodule_inventory(d, remote, {p for p, w in want.items() if "absent" in w})
+def check_external_submodules(d, remote, want, selected=None):
+    """`selected`: the selected sources. A submodule that is only for others may be missing."""
+    optional = {p for p, w in want.items() if selected is not None and "only_for" in w and not set(w["only_for"]) & set(selected)}
+    have, errs = submodule_inventory(d, remote, {p for p, w in want.items() if "absent" in w}, optional=optional)
     for path in sorted(set(want) | set(have)):
         for k in ("sha", "remote"):
             h, w = have.get(path, {}).get(k, "absent"), want.get(path, {}).get(k, "absent")
@@ -574,7 +613,8 @@ def check_firmware_inputs(mf, d, source_ids, notes=None):
         if root is None:
             errs.append("%s: no row for source %s (%s)" % (FIRMWARE_INPUTS, sid, s["remote"]))
             continue
-        want = {root + "/" + p: (g["remote"], g["sha"]) for p, g in s.get("gitlinks", {}).items() if "absent" not in g}
+        want = {root + "/" + p: (g["remote"], g["sha"]) for p, g in s.get("gitlinks", {}).items()
+                if "absent" not in g and FIRMWARE_ID in g.get("only_for", [FIRMWARE_ID])}
         want[root] = (s["remote"], s["sha"])
         have = {p: v for p, v in rows.items() if top[p] == root}
         for p in sorted(set(want) | set(have)):
@@ -684,10 +724,13 @@ def check_bench_pins(mf, d, source_ids, notes=None):
     return errs
 
 
-def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=None):
-    """workspace/<id> must be a clean checkout of the pinned commit, for every selected source."""
+def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=None, only=None):
+    """workspace/<id> must be a clean checkout of the pinned commit, for every selected source, or for those in `only`."""
     errs = []
     sel = Selection(mf, profile)
+    unknown = set(only or []) - set(sel.sources)
+    if unknown:
+        raise LockError("not in the selection: %s" % ", ".join(sorted(unknown)))
     want_bv = master_bazelversion
     if want_bv is None:
         p = os.path.join(mf.root, ".bazelversion")
@@ -696,7 +739,7 @@ def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=
     allowed = {(a["from"], a["to"]) for a in mf.deps.get("allow", [])}
     implicit_ids = set((mf.deps.get("implicit") or {}).get("ids", []))
     implicit_roles = set((mf.deps.get("implicit") or {}).get("roles", []))
-    for sid in sel.sources:
+    for sid in sorted(only) if only else sel.sources:
         s = mf.sources[sid]
         d = os.path.join(workspace, sid)
         git = lambda *a: subprocess.run(["git", "-C", d] + list(a), capture_output=True, text=True)
@@ -715,7 +758,7 @@ def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=
         if sid == BENCH_ID:
             errs += check_bench_pins(mf, d, sel.sources, notes)
         if s["role"] == "external":
-            errs += ["checkout %s: %s" % (sid, e) for e in check_external_submodules(d, s["remote"], s.get("gitlinks", {}))]
+            errs += ["checkout %s: %s" % (sid, e) for e in check_external_submodules(d, s["remote"], s.get("gitlinks", {}), sel.sources)]
             sub = []
         else:
             sub = git("submodule", "status", "--recursive").stdout.splitlines()
@@ -1043,6 +1086,7 @@ def main(argv=None):
     c = sp.add_parser("check-checkout")
     c.add_argument("--workspace", required=True)
     c.add_argument("--profile")
+    c.add_argument("--source", action="append", help="only this source of the selection (repeatable)")
     ci = sp.add_parser("check-inputs")
     ci = ci.add_mutually_exclusive_group(required=True)
     ci.add_argument("--intent", help="any clone of chariot-intent that has the locked commit")
@@ -1078,7 +1122,7 @@ def main(argv=None):
             return 0
         if a.cmd == "check-checkout":
             notes = []
-            rc = report(check_checkout(mf, a.workspace, profile=a.profile, notes=notes), "check-checkout")
+            rc = report(check_checkout(mf, a.workspace, profile=a.profile, notes=notes, only=a.source), "check-checkout")
             for n in notes:
                 print("NOTE " + n)
             return rc

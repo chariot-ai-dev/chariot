@@ -761,7 +761,8 @@ class ExternalSubmodulesTest(Case):
             r = Root(base_lock([external(sha=self.head, links=links, remote="file://%s/fork-src" % self.t)]))
             self.addCleanup(r.close)
             os.makedirs(os.path.join(r.dir, "scripts"))
-            shutil.copy(os.path.join(ROOT, "scripts", "clone-lock.sh"), os.path.join(r.dir, "scripts"))
+            for f in ("clone-lock.sh", "lock.py"):
+                shutil.copy(os.path.join(ROOT, "scripts", f), os.path.join(r.dir, "scripts"))
             ws = os.path.join(self.t, "cloned%d" % n)
             subprocess.run(["sh", os.path.join(r.dir, "scripts", "clone-lock.sh"), ws], check=True, capture_output=True, env=env)
             self.assertEqual(lock.check_checkout(r.mf(), ws), [])
@@ -1006,6 +1007,34 @@ class ProfileClassTest(Case):
             self.assertEqual(lock.check_edges(m, tool, "scope"), [])
         other = [("@@pero_theia+//:a", "@@pero_theia++http_archive+sumo_tool//:bin")]   # Theia's own repository
         self.assertEqual(lock.check_edges(m, other, "chair"), [])
+
+
+class SimulatesTest(Case):
+    """A simulation profile: the product's selection, plus test-only entries."""
+
+    def errs_with(self, adds, **more):
+        doc = base_lock([src("theia", role="platform"), src("chariot-vehicle"), src("chariot-motion"),
+                         src("chariot-testing", role="verification"), src("chariot-workbench", role="workbench"),
+                         external("tool", consumers=["chariot-workbench"]), external("lib", consumers=["chariot-vehicle"])])
+        m = self.mf(doc, profiles={"v1": {"class": "product", "sources": ["theia", "chariot-vehicle"]},
+                                   "sim": dict({"simulates": "v1", "sources": adds}, **more)})
+        return m, lock.validate(m)
+
+    def test_takes_the_product_and_adds_test_only(self):
+        m, e = self.errs_with(["chariot-testing", "chariot-workbench", "tool"])
+        self.assertEqual(e, [])
+        self.assertEqual(lock.Selection(m, "sim").sources,
+                         ["chariot-testing", "chariot-vehicle", "chariot-workbench", "theia", "tool"])
+
+    def test_a_product_part_cannot_hide_in_it(self):
+        self.assertFails(self.errs_with(["chariot-motion"])[1], "whose role component is not test-only: it belongs in v1")
+        self.assertFails(self.errs_with(["lib"])[1], "whose role external is not test-only")
+        self.assertFails(self.errs_with(["chariot-vehicle"])[1], "comes with v1 already")
+
+    def test_simulates_a_product_as_a_scope(self):
+        self.assertFails(self.errs_with([], **{"class": "product"})[1], "its class must be scope")
+        self.assertFails(self.errs_with([], simulates="sim")[1], "sim, which is no product profile")
+        self.assertFails(self.errs_with([], simulates="none")[1], "none, which is no product profile")
 
 
 class BenchPinsTest(Case):

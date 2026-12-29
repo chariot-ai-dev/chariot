@@ -1,0 +1,7 @@
+# The simulation of v1-control: its sources, exactly as that profile selects them, and here only what is added to run
+# and judge them. lock.py refuses an added source or artefact that is not test-only.
+profile: v1-control-sim
+class: scope  # benches and tests; nothing it adds ships
+simulates: v1-control
+sources: [chariot-workbench, chariot-testing, chariot-learning]
+artifacts: [eclipse-sumo]

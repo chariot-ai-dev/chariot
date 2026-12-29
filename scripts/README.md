@@ -6,7 +6,7 @@
 |---|---|
 | `lock.py validate [--online] [--profile P]` | schema, unique ids, credential-free remotes, profile closure, one provider per module per profile, allowlist DAG; `--online`: each SHA exists and is on a branch or tag of its remote |
 | `lock.py generate [--check] [--profile P] [--out F]` | writes `lock.MODULE.bazel` for one selection (one `git_override` per selected module, one `http_archive`/`http_file` per selected Bazel artefact), deterministic. Without `--profile`, the whole lock must have one provider per module. `--check` fails if stale. |
-| `lock.py check-checkout --workspace DIR [--profile P]` | `DIR/<id>` at the locked commit, clean, no submodules in chariot repos, matching `.bazelversion` (components; a platform's own is recorded as a note), submodules equal to the `gitlinks` inventory (for an external source, each nested commit and remote, recursively), declared `bazel_dep`s allowlisted, no tracked `local_path_override` |
+| `lock.py check-checkout --workspace DIR [--profile P [--source ID]...]` | `DIR/<id>` at the locked commit, clean, no submodules in chariot repos, matching `.bazelversion` (components; a platform's own is recorded as a note), submodules equal to the `gitlinks` inventory (for an external source, each nested commit and remote, recursively), declared `bazel_dep`s allowlisted, no tracked `local_path_override` |
 | `lock.py check-inputs --firmware DIR` | the locked chariot-firmware's `build/inputs.lock` against this lock (see below); `DIR` is any clone that has the locked commit. `check-checkout` runs the same check when chariot-firmware is selected |
 | `lock.py check-inputs --intent DIR` | the same for the locked chariot-intent's `behaviour/world/*.pin` |
 | `lock.py check-inputs --workbench DIR` | the locked chariot-workbench's `sumo/sources.pin` and `sumo/sumo.txt`; an older commit is a NOTE, not a failure (see below) |
@@ -15,7 +15,9 @@
 
 Baseline builds use `--lockfile_mode=error` (`.bazelrc`), so the tracked `MODULE.bazel.lock` pins registry content and drift fails on a cold cache. Baseline mode accepts only `https://` registries: Bazel records no hashes for `file://` ones. Tests: `python3 -m unittest discover -s tests`, plus `CHARIOT_BAZEL_TESTS=1` for the Bazel end-to-end cases.
 
-`clone-lock.sh WORKSPACE [PROFILE]` clones each selected source at its locked commit (with submodules where `init_submodules`; for an external source those its inventory requires) for `check-checkout`. Every remote is public, so it needs no credentials. CI clones all sources once and runs `check-checkout` for every profile.
+`release.py` sets pins and prints a release's manifest ([releases](../releases/README.md)). `run_sim.py WORKDIR` builds and runs one simulator check in the container of `deploy/host-x86_64`.
+
+`clone-lock.sh WORKSPACE [PROFILE [SOURCE...]]` clones each selected source at its locked commit (with submodules where `init_submodules`; for an external source those its inventory requires) for `check-checkout`. Every remote is public, so it needs no credentials. CI clones all sources once and runs `check-checkout` for every profile.
 
 An **external** source is a third-party fork the project pins but does not own. It is no platform: only the sources in its `consumers` may depend on it, not the master either, and a profile that selects it must also select a consumer. It may carry submodules, each with its commit and remote:
 
@@ -31,7 +33,7 @@ An **external** source is a third-party fork the project pins but does not own. 
 }
 ```
 
-The inventory is recursive and complete. An entry with `absent` (a reason) must not be checked out, and its own submodules are not listed; every other entry must be. `clone-lock.sh` initialises only the others.
+The inventory is recursive and complete. An entry with `absent` (a reason) must not be checked out, and its own submodules are not listed; every other entry must be. `clone-lock.sh` initialises only the others. `only_for` names the consumers that need a submodule when not all do: it may be missing when none of them is selected, and the firmware's `inputs.lock` lists it only if chariot-firmware is named.
 
 ### Firmware pins
 
@@ -63,6 +65,10 @@ Every profile in `manifests/profiles/` states its `class`; a missing or unknown 
 |---|---|---|
 | `product` | what runs on the chair, or is generated into what runs there | selects no source or artefact whose role is test-only: `workbench`, `verification` or `learning` (`forbid_reach.to_roles` in `dependencies.yaml`) |
 | `scope` | a test bench or tool; nothing it selects ships | no such rule |
+
+A `scope` profile with `simulates: P` takes all sources, artefacts and `edge_roots` of the product profile `P` and lists only
+what it adds. An addition that is not test-only fails, so a product part cannot be used in a simulation without being in the
+product: `v1-control-sim` simulates `v1-control`.
 
 If in doubt, use `product`. The class says what a profile is for, not that it is ready: a `product` profile is no release and no approval.
 

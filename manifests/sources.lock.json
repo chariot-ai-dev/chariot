@@ -74,11 +74,12 @@
       "sha": "10729151834d01cbd1811f60bae24b596ec47ff6",
       "role": "external",
       "consumers": [
-        "chariot-firmware"
+        "chariot-firmware",
+        "chariot-vehicle"
       ],
       "init_submodules": true,
       "license_review": "pending",
-      "notes": "fork branch ai64 (ArduRover for the AI-64 R5F). Required submodules are the rows of chariot-firmware build/inputs.lock",
+      "notes": "fork branch ai64: ArduRover for the AI-64 R5F (chariot-firmware) and its simulator on a PC, which chariot-vehicle's suites drive. The submodules the firmware needs are the rows of chariot-firmware build/inputs.lock; lwip is for the simulator only",
       "gitlinks": {
         "modules/ChibiOS": {
           "sha": "73f152d383775897584c60e3b597cf42a1dd74cd",
@@ -142,7 +143,9 @@
         "modules/lwip": {
           "sha": "a6bf350c679ed8ba042ad58bf81cc540d61bb605",
           "remote": "https://github.com/ArduPilot/lwip.git",
-          "absent": "not fetched by the firmware build; ArduPilot's SITL compiles it, the R5F image does not"
+          "only_for": [
+            "chariot-vehicle"
+          ]
         },
         "modules/mavlink": {
           "sha": "035ffa630d54de8e5fc0f4fafc32182287738819",
@@ -325,6 +328,38 @@
       "role": "verification",
       "license_review": "pending",
       "notes": "test-only: verification cases, limits and run records; the SUMO bench reads v1/sumo/limits.yaml. No Bazel module"
+    },
+    {
+      "id": "chariot-motion",
+      "remote": "https://github.com/chariot-ai-dev/chariot-motion.git",
+      "sha": "485cf322b51e4e881c07df84b9617c460b1ef350",
+      "role": "component",
+      "license_review": "pending",
+      "notes": "skeleton: README files only, no code yet"
+    },
+    {
+      "id": "chariot-perception",
+      "remote": "https://github.com/chariot-ai-dev/chariot-perception.git",
+      "sha": "d91c40b826ad99e45316da43f6488a18804eb054",
+      "role": "component",
+      "license_review": "pending",
+      "notes": "skeleton: README files only, no code yet"
+    },
+    {
+      "id": "chariot-hmi",
+      "remote": "https://github.com/chariot-ai-dev/chariot-hmi.git",
+      "sha": "2c902462680dab8b44d2cebc06441a17f414d5da",
+      "role": "component",
+      "license_review": "pending",
+      "notes": "skeleton: README files only, no code yet"
+    },
+    {
+      "id": "chariot-learning",
+      "remote": "https://github.com/chariot-ai-dev/chariot-learning.git",
+      "sha": "1bdbd75c94e9bc01b6d2176b2051baf46b6cf713",
+      "role": "learning",
+      "license_review": "pending",
+      "notes": "skeleton: README files only, no code yet"
     }
   ],
   "artifacts": [

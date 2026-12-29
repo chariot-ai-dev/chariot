@@ -1,0 +1,3 @@
+#!/bin/sh
+# bazel in the simulation container: Bazelisk, with every output and download in the shared work directory.
+exec bazelisk --output_user_root="${SIM_WORK:?}/bazel" "$@"

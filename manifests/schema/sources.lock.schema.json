@@ -163,7 +163,22 @@
                     "description": "Why this submodule must not be checked out",
                     "type": "string",
                     "pattern": "\\S"
+                  },
+                  "only_for": {
+                    "description": "The consumers that need this submodule, when not all of them do",
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "$ref": "#/$defs/id"
+                    }
                   }
+                },
+                "not": {
+                  "required": [
+                    "absent",
+                    "only_for"
+                  ]
                 }
               }
             ]
