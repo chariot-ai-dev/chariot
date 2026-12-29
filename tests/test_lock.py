@@ -266,6 +266,11 @@ class ProfileIsolationTest(Case):
         self.assertFails(lock.check_edges(mf, edge, "only-contracts"), "module pero_theia is not selected by profile only-contracts")
 
 
+def libs(edges):
+    """Every edge target as a cc_library: the kinds of a graph with no forbidden target."""
+    return {b: "cc_library" for _, b in edges}
+
+
 class EdgesTest(Case):
     def setUp(self):
         self.m = self.mf(base_lock([
@@ -282,7 +287,43 @@ class EdgesTest(Case):
                  ("@@chariot_motion+//control:pp", "@@chariot_contracts+//system:msgs"),
                  ("@@chariot_motion+//control:pp", "@@pero_theia+//runtime:core"),
                  ("//system:rig", "@@chariot_workbench+//sim:x")]
-        self.assertEqual(lock.check_edges(self.m, edges), [])
+        self.assertEqual(lock.check_edges(self.m, edges, kinds=libs(edges)), [])
+
+    def test_forbidden_kind_beside_an_allowed_library_fails(self):
+        lib = ("@@chariot_motion+//control:pp", "@@chariot_spatial+//spr:grid")
+        for kind in ("cc_binary", "cc_test", "genrule", "alias", "source file", "generated file"):
+            bad = ("@@chariot_motion+//control:pp", "@@chariot_spatial+//spr:node")
+            e = lock.check_edges(self.m, [lib, bad], kinds={lib[1]: "cc_library", bad[1]: kind})
+            self.assertEqual(len(e), 1, e)
+            self.assertFails(e, "spr:node: target is %s, dependencies.yaml allows pure-library" % kind)
+
+    def test_unknown_target_kind_fails(self):
+        edge = [("@@chariot_motion+//control:pp", "@@chariot_spatial+//spr:grid")]
+        self.assertFails(lock.check_edges(self.m, edge), "target is of unknown kind")
+
+    def test_unknown_allowlist_kind_fails(self):
+        d = copy.deepcopy(DEPS)
+        d["allow"][0]["kind"] = "pure-libary"
+        self.assertFails(self.errs(base_lock(), deps=d), "has an unknown kind")
+
+    def test_label_kind_output_parsing(self):
+        text = ("cc_library rule @chariot_spatial//spr:grid (df0c113)\n"
+                "source file @chariot_spatial//spr:grid.hh (null)\n"
+                "generated file @@pero_theia++x+nanopb//:pb.h (df0c113)\nalias rule //:a (df0c113)\n")
+        self.assertEqual(lock.parse_kinds(text), {
+            "@chariot_spatial//spr:grid": "cc_library", "@chariot_spatial//spr:grid.hh": "source file",
+            "@@pero_theia++x+nanopb//:pb.h": "generated file", "//:a": "alias"})
+
+    def test_saved_graph_is_checked_with_its_saved_kinds(self):
+        r = Root(self.m.lock, profiles={"p": {"sources": ["chariot-motion", "chariot-spatial"]}})
+        self.addCleanup(r.close)
+        g, k = os.path.join(r.dir, "graph"), os.path.join(r.dir, "kinds")
+        open(g, "w").write('digraph g {\n  "@chariot_motion//control:pp (1)" -> "@chariot_spatial//spr:x (1)"\n}\n')
+        args = ["--root", r.dir, "edges", "--profile", "p", "--scope", "@chariot_motion//...", "--query", g]
+        self.assertEqual(lock.main(args), 1)
+        for kind, rc in (("cc_library", 0), ("cc_binary", 1)):
+            open(k, "w").write("%s rule @chariot_spatial//spr:x (1)\n" % kind)
+            self.assertEqual(lock.main(args + ["--kinds", k]), rc)
 
     def test_direct_unlisted_import_fails(self):
         e = lock.check_edges(self.m, [("@@chariot_workbench+//sim:x", "@@chariot_spatial+//spr:grid")])
@@ -557,6 +598,9 @@ class BazelTest(Case):
         self.servers.add((self.out_root(), root))
         return lock.bazel_edges(root, scope, startup=["--output_user_root=%s" % self.out_root()])
 
+    def kinds(self, root, scope):
+        return lock.bazel_kinds(root, [scope], startup=["--output_user_root=%s" % self.out_root()])
+
     def lib_repo(self, name, mod, pkg, deps=(), sub="."):
         files = {
             os.path.join(sub, "MODULE.bazel"): 'module(name = "%s", version = "0.0.0")\nbazel_dep(name = "rules_cc", version = "0.2.4")\n' % mod
@@ -588,11 +632,40 @@ class BazelTest(Case):
         b = self.bazel(root, "build", "--lockfile_mode=update", "//:app")
         self.assertEqual(b.returncode, 0, b.stderr[-2000:])
         mf = lock.Manifests(root)
-        self.assertEqual(lock.check_edges(mf, self.edges(root, "//:app")), [])
+        self.assertEqual(lock.check_edges(mf, self.edges(root, "//:app"), kinds=self.kinds(root, "//:app")), [])
         # the same graph with the direct edge removed from the allowlist must fail
         mf.deps["allow"] = [x for x in mf.deps["allow"] if x["from"] != "chariot-motion"]
         self.assertFails(lock.check_edges(mf, self.edges(root, "//:app")), "not in dependencies.yaml")
         self.bazel(root, "shutdown")
+
+    def test_binary_beside_an_allowed_library_fails(self):
+        """The kinds Bazel reports for a binary, an alias to it and a raw file in an allowed package."""
+        spatial = os.path.join(self.t, "spatial")
+        self.lib_repo("spatial", "chariot_spatial", "spr")
+        with open(os.path.join(spatial, "spr", "BUILD.bazel"), "a") as f:
+            f.write('load("@rules_cc//cc:defs.bzl", "cc_binary")\nexports_files(["spr.h"])\n'
+                    'cc_binary(name = "node", srcs = ["node.cc"], visibility = ["//visibility:public"])\n'
+                    'alias(name = "nick", actual = ":node", visibility = ["//visibility:public"])\n')
+        open(os.path.join(spatial, "spr", "node.cc"), "w").write("int main() {}\n")
+        root = os.path.join(self.t, "motion")
+        self.lib_repo("motion", "chariot_motion", "control", deps=[("chariot_spatial", "spr")])
+        with open(os.path.join(root, "MODULE.bazel"), "a") as f:
+            f.write('local_path_override(module_name = "chariot_spatial", path = "../spatial")\n')
+        with open(os.path.join(root, "control", "BUILD.bazel"), "a") as f:
+            f.write('cc_library(name = "bad", data = ["@chariot_spatial//spr:%s" % t for t in ("node", "nick", "spr.h")])\n')
+        open(os.path.join(root, ".bazelversion"), "w").write("9.1.1\n")
+        m = self.mf(base_lock([src("chariot-spatial", modules={"chariot_spatial": "."}),
+                               src("chariot-motion", modules={"chariot_motion": "."})]))
+
+        def check(target):  # the workspace is motion itself: name its main-repository labels as the master sees them
+            own = lambda x: "@chariot_motion" + x if x.startswith("//") else x
+            edges = [(own(a), own(b)) for a, b in self.edges(root, target)]
+            return lock.check_edges(m, edges, kinds={own(k): v for k, v in self.kinds(root, target).items()})
+        self.assertEqual(check("//control:lib"), [])
+        e = check("//control:bad")
+        self.assertEqual(len(e), 3, e)
+        for target, kind in (("node", "cc_binary"), ("nick", "alias"), ("spr.h", "source file")):
+            self.assertFails(e, "spr:%s: target is %s" % (target, kind))
 
     def test_input_missing_from_reviewed_lockfile_fails(self):
         root = os.path.join(self.t, "m")
