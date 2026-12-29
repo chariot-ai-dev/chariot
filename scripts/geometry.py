@@ -13,6 +13,7 @@ Exit code: 0 good, 1 drift or stale, 2 unusable input. A value that cannot be fo
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -32,12 +33,36 @@ SITL = "cameras/rig_sitl.geometry.json"
 CAMERAS = ("fl", "fr", "rl", "rr")
 # the first word of a value's comment in the yaml says how it is known
 STATUSES = ("maker", "measured", "decision", "estimate")
+WEAKEST_FIRST = ("unknown", "estimate", "maker", "measured", "decision")   # maker: nominal, not this chair
+# Quantities computed from others: never surer than the weakest of them. wheelbase also has a comment of its own.
+DERIVED = {"wheelbase": ("caster_swivel_x", "caster_trail"), "caster_z": ("caster_radius", "wheel_radius"),
+           "rear_wheel_centres": ("track",), "base_link_height": ("wheel_radius",), "half_width": ("width",),
+           "outline_length": ("front_end", "axle_from_rear"),
+           "camera_height_above_ground": ("camera_mount_xyz", "wheel_radius")}
 LENS = ("measured", "estimate", "unknown")   # cameras.status.lens_offset; unknown: it is null and counts as zero
 OUTLINE = "the chair's outline, no safety margin: chariot-device geometry/CHAIR-GEOMETRY.md section 4"
 
 
 class GeometryError(Exception):
     pass
+
+
+def strict_json(text):
+    """json.loads that refuses what readers disagree on: NaN and Infinity, and a key given twice in one object"""
+    def constant(name):
+        raise ValueError("%s is not JSON" % name)
+
+    def pairs(items):
+        d = dict(items)
+        if len(d) != len(items):
+            keys = [k for k, _ in items]
+            raise ValueError("key given twice: %s" % ", ".join(sorted({k for k in keys if keys.count(k) > 1})))
+        return d
+    return json.loads(text, parse_constant=constant, object_pairs_hook=pairs)
+
+
+def is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def sha256(data):
@@ -61,28 +86,78 @@ def git_show(repo, rev, path):
     return r.stdout
 
 
-def comment_status(text, section, key):
-    """The status word in the comment on `key`'s own line. The yaml records it only there, so a missing one is an error:
-    an unmarked value must not pass as a known one."""
+def comment(text, section, key):
+    """(status word, whole comment) on `key`'s own line. The yaml records the status only there, so a missing one is an
+    error: an unmarked value must not pass as a known one."""
     lines = text.splitlines()
     for k, v in yaml.compose(text).value:
         if k.value == section:
             for kk, _ in v.value:
                 if kk.value == key:
-                    m = re.search(r"#\s*(\w+)", lines[kk.start_mark.line])
-                    if m and m.group(1) in STATUSES:
-                        return m.group(1)
+                    m = re.search(r"#\s*((\w+).*)", lines[kk.start_mark.line])
+                    if m and m.group(2) in STATUSES:
+                        return m.group(2), m.group(1).strip()
                     raise GeometryError("%s.%s: its comment does not start with one of %s"
                                         % (section, key, ", ".join(STATUSES)))
     raise GeometryError("%s.%s is missing" % (section, key))
 
 
+def refuse_twice(node, at=""):
+    """yaml.safe_load silently keeps the last of two equal keys"""
+    if isinstance(node, yaml.MappingNode):
+        keys = [k.value for k, _ in node.value]
+        for k, v in node.value:
+            if keys.count(k.value) > 1:
+                raise GeometryError("%s: %s%s is given twice" % (SOURCE_PATH, at, k.value))
+            refuse_twice(v, "%s%s." % (at, k.value))
+
+
+def check_numbers(g):
+    """every number this tool uses is finite, every point has three. Without this a NaN passes: no comparison with it
+    is ever true."""
+    def number_at(at, v, positive=False):
+        if not is_number(v) or (positive and v <= 0):
+            raise GeometryError("%s: %s: %r is not a %s" % (SOURCE_PATH, at, v, "positive length" if positive
+                                                           else "finite number"))
+
+    def point(at, v):
+        if not isinstance(v, list) or len(v) != 3:
+            raise GeometryError("%s: %s: %r is not [x, y, z]" % (SOURCE_PATH, at, v))
+        for x in v:
+            number_at(at, x)
+
+    for section, keys in (("uncertainty_m", "x y z"), ("chair", "length_m width_m height_m"),
+                          ("drive", "rear_wheel_radius_m rear_tyre_width_m caster_radius_m track_m caster_swivel_x_m "
+                                    "caster_trail_m wheelbase_m caster_spacing_m"),
+                          ("base_link", "height_above_ground_m axle_from_rear_extremity_m front_extremity_x_m half_width_m")):
+        for k in keys.split():
+            number_at("%s.%s" % (section, k), g[section][k], positive=True)
+    number_at("base_link.rear_extremity_x_m", g["base_link"]["rear_extremity_x_m"])
+    for k in ("rear_wheel_left", "rear_wheel_right", "caster_left", "caster_right"):
+        point("points." + k, g["points"][k])
+    for k in ("pitch_deg", "roll_deg"):
+        number_at("cameras." + k, g["cameras"][k])
+    for n in CAMERAS:
+        c = g["cameras"][n]
+        point("cameras.%s.mount_xyz" % n, c["mount_xyz"])
+        if c["lens_offset_xyz"] is not None:
+            point("cameras.%s.lens_offset_xyz" % n, c["lens_offset_xyz"])
+        number_at("cameras.%s.yaw_deg" % n, c["yaw_deg"])
+        number_at("cameras.%s.height_above_ground_m" % n, c["height_above_ground_m"], positive=True)
+
+
+def weakest(statuses):
+    return min(statuses, key=WEAKEST_FIRST.index)
+
+
 def load(raw):
-    """yaml bytes -> (geometry, status per emitted quantity). Refuses a source whose own copies of a value disagree:
-    consumers read different copies."""
+    """yaml bytes -> (geometry, status per quantity, assumption per quantity). Refuses a source whose own copies of a
+    value disagree: consumers read different copies."""
     text = raw.decode()
+    refuse_twice(yaml.compose(text))
     g = yaml.safe_load(text)
     try:
+        check_numbers(g)
         ch, dr, b, pt, cam = g["chair"], g["drive"], g["base_link"], g["points"], g["cameras"]
         r, h = dr["rear_wheel_radius_m"], b["height_above_ground_m"]
         same = [
@@ -107,30 +182,38 @@ def load(raw):
         for n in CAMERAS:   # the yaml gives z to the millimetre
             same.append(("cameras.%s z + base height / height_above_ground_m" % n, cam[n]["mount_xyz"][2] + h,
                          cam[n]["height_above_ground_m"], 1e-3))
-        status = {k: comment_status(text, *p) for k, p in {
+        comments = {k: comment(text, *p) for k, p in {
+            "caster_swivel_x": ("drive", "caster_swivel_x_m"), "caster_trail": ("drive", "caster_trail_m"),
             "track": ("drive", "track_m"), "wheel_radius": ("drive", "rear_wheel_radius_m"),
             "wheelbase": ("drive", "wheelbase_m"), "caster_radius": ("drive", "caster_radius_m"),
             "caster_spacing": ("drive", "caster_spacing_m"), "front_end": ("base_link", "front_extremity_x_m"),
             "axle_from_rear": ("base_link", "axle_from_rear_extremity_m"),
             "length": ("chair", "length_m"), "width": ("chair", "width_m"), "height": ("chair", "height_m")}.items()}
+        status = {k: word for k, (word, _) in comments.items()}
+        assumptions = {k: "%s (%s). If it is wrong, the error can exceed uncertainty_m." % (
+            whole, "geometry/CHAIR-GEOMETRY.md") for k, (_, whole) in comments.items() if "assumption" in whole}
         for k, v in cam["status"].items():
             if v not in (LENS if k == "lens_offset" else STATUSES):
                 raise GeometryError("cameras.status.%s: %r" % (k, v))
             status["camera_" + k] = v
         for k in ("camera_mount_xyz", "camera_lens_offset", "camera_yaw", "camera_pitch"):
             status[k]
+        for k, basis in DERIVED.items():
+            status[k] = weakest([status[q] for q in basis] + ([status[k]] if k in status else []))
         for n in CAMERAS:
             if (cam[n]["lens_offset_xyz"] is None) != (status["camera_lens_offset"] == "unknown"):
                 raise GeometryError("cameras.%s.lens_offset_xyz contradicts cameras.status.lens_offset" % n)
     except KeyError as e:
         raise GeometryError("%s has no %s" % (SOURCE_PATH, e)) from e
+    except TypeError as e:
+        raise GeometryError("%s: a section has the wrong form (%s)" % (SOURCE_PATH, e)) from e
     for name, a, want, tol in same:
-        if abs(a - want) > tol:
+        if not abs(a - want) <= tol:
             raise GeometryError("%s contradicts itself: %s: %r, %r" % (SOURCE_PATH, name, a, want))
     for name, a, limit in fits:
         if a > limit + 1e-9:
             raise GeometryError("%s contradicts itself: %s: %r, %r" % (SOURCE_PATH, name, a, limit))
-    return g, status
+    return g, status, assumptions
 
 
 # ---- the outputs
@@ -147,7 +230,7 @@ def lens(g, n):
 def render(raw):
     """yaml bytes -> {relative path: bytes}. The device commit is only in the manifest, so a new pin with the same
     geometry leaves these files, and every copy a consumer took, unchanged."""
-    g, st = load(raw)
+    g, st, _ = load(raw)
     ch, dr, b, pt, cam = g["chair"], g["drive"], g["base_link"], g["points"], g["cameras"]
     src = "chariot-device %s, %s" % (SOURCE_PATH, sha256(raw))
     note = "GENERATED by chariot scripts/geometry.py, do not edit. Source: " + src
@@ -156,7 +239,7 @@ def render(raw):
         return [k for k, qs in names.items() if any(st[q] in ("estimate", "unknown") for q in qs)]
 
     def dump(doc):
-        return (json.dumps(doc, indent=2) + "\n").encode()
+        return (json.dumps(doc, indent=2, allow_nan=False) + "\n").encode()
 
     header = ["/*", " * " + note.replace(", sha256", ",\n *   sha256"),
               " * Frame base_link: the rear (drive) axle midpoint. Metres. Plain C: usable from C and C++.", " */",
@@ -174,13 +257,14 @@ def render(raw):
                            "half_width_m": b["half_width_m"], "height_m": ch["height_m"], "note": OUTLINE},
              "estimates": estimates(track_m=["track"], wheel_radius_m=["wheel_radius"],
                                     **{"footprint.front_m": ["front_end"],
-                                       "footprint.rear_m": ["axle_from_rear"], "footprint.half_width_m": ["width"],
+                                       "footprint.rear_m": ["axle_from_rear"], "footprint.half_width_m": ["half_width"],
                                        "footprint.height_m": ["height"]}),
              "generated": note}
     position = ("the mount points on the tubes' centrelines, NOT the lens centres: the lens offset is unknown and "
                 "counts as zero" if st["camera_lens_offset"] == "unknown" else "the lens centres")
     cam_xyz = ["camera_mount_xyz", "camera_lens_offset"]
-    cam_est = estimates(xyz=cam_xyz, yaw_deg=["camera_yaw"], pitch_deg=["camera_pitch"])
+    cam_z = ["camera_height_above_ground", "camera_lens_offset"]
+    cam_est = estimates(xyz=cam_xyz + cam_z, yaw_deg=["camera_yaw"], pitch_deg=["camera_pitch"])
     rig = {"frame": "base_footprint: x, y, angles as base_link, z above the ground",
            "position": position,
            "cameras": [{"name": n, "pose": {**dict(zip("xyz", lens(g, n))), "yaw_deg": cam[n]["yaw_deg"],
@@ -202,12 +286,15 @@ def render(raw):
             "cameras": [{"name": n, **dict(zip(("x", "y", "above_ground_m"), lens(g, n))), "yaw_deg": cam[n]["yaw_deg"]}
                         for n in CAMERAS],
             "estimates": estimates(**{
-                "envelope_m.length": ["front_end", "axle_from_rear"],
-                "base_link.height_above_ground_m": ["wheel_radius"], "base_link.axle_from_rear_m": ["axle_from_rear"],
-                "chassis.rear_wheels.centres": ["track"], "chassis.rear_wheels.track_m": ["track"],
-                "chassis.front_casters.centres": ["wheelbase", "caster_spacing"],
+                "envelope_m.length": ["outline_length"], "envelope_m.width": ["width"], "envelope_m.height": ["height"],
+                "base_link.height_above_ground_m": ["base_link_height"], "base_link.axle_from_rear_m": ["axle_from_rear"],
+                "half_width_m": ["half_width"],
+                "chassis.rear_wheels.centres": ["rear_wheel_centres"], "chassis.rear_wheels.radius_m": ["wheel_radius"],
+                "chassis.rear_wheels.track_m": ["track"],
+                "chassis.front_casters.centres": ["wheelbase", "caster_spacing", "caster_z"],
+                "chassis.front_casters.radius_m": ["caster_radius"],
                 "chassis.front_casters.wheelbase_m": ["wheelbase"], "cameras.x": cam_xyz,
-                "cameras.y": cam_xyz, "cameras.above_ground_m": cam_xyz}),
+                "cameras.y": cam_xyz, "cameras.above_ground_m": cam_z}),
             "generated": note}
     return {HEADER: "\n".join(header).rstrip("\n").encode() + b"\n", PLANT: dump(plant), RIG: dump(rig),
             SITL: dump(sitl)}
@@ -219,13 +306,14 @@ def content_hash(files):
 
 
 def build(raw, commit):
-    files, (g, status) = render(raw), load(raw)
+    files, (g, status, assumptions) = render(raw), load(raw)
     manifest = {"schema_version": 1, "generator": "scripts/geometry.py",
                 "source": {"id": SOURCE_ID, "commit": commit, "path": SOURCE_PATH, "sha256": sha256(raw)},
-                "status": status, "uncertainty_m": g["uncertainty_m"],
+                "status": status, "derived": {k: list(v) for k, v in DERIVED.items()}, "assumptions": assumptions,
+                "uncertainty_m": g["uncertainty_m"],
                 "outputs": {p: sha256(files[p]) for p in sorted(files)},
                 "content_hash": content_hash(files)}
-    return {**files, "manifest.json": (json.dumps(manifest, indent=2) + "\n").encode()}
+    return {**files, "manifest.json": (json.dumps(manifest, indent=2, allow_nan=False) + "\n").encode()}
 
 
 def tree_files(out):
@@ -242,7 +330,7 @@ def verify(out, commit):
     """offline problems of a generated directory; [] = good"""
     files = tree_files(out)
     try:
-        m = json.loads(files.pop("manifest.json"))
+        m = strict_json(files.pop("manifest.json"))
         src, outputs, total = m["source"]["commit"], m["outputs"], m["content_hash"]
     except (KeyError, ValueError) as e:
         return ["manifest.json is missing or malformed (%s)" % e]
@@ -275,6 +363,13 @@ class Tree:
                 return f.read()
         except OSError as e:
             raise GeometryError("cannot read %s (%s)" % (rel, e.strerror)) from e
+
+
+def read_json(tree, path):
+    try:
+        return strict_json(tree.read(path))
+    except ValueError as e:
+        raise GeometryError("%s: %s" % (path, e)) from e
 
 
 def strip_comments(s):
@@ -310,6 +405,16 @@ def plant_header(tree, gen):
         yield path, field, want, number(str(got), r"^(-?[\d.]+)$")
 
 
+def camera_places(cams, want):
+    """(what, want, got) of a camera list as a whole. Its readers take it by position: camera 0's stream gets the first
+    pose, whatever its name. So the names, their order and number, and a `cam` number where the file has one."""
+    cams = cams if isinstance(cams, list) else []
+    cams = [c if isinstance(c, dict) else {} for c in cams]
+    yield "order", want, [c.get("name") for c in cams]
+    if any("cam" in c for c in cams):
+        yield "cam", list(range(len(want))), [c.get("cam") for c in cams]
+
+
 def json_leaves(path, pick=lambda d: d):
     """every number in a generated fragment, at the same place in the consumer's file"""
     def walk(want, got, at):
@@ -318,20 +423,23 @@ def json_leaves(path, pick=lambda d: d):
                 yield from walk(v, got.get(k) if isinstance(got, dict) else None, "%s.%s" % (at, k) if at else k)
         elif isinstance(want, list):
             named = want and isinstance(want[0], dict)
+            if named:
+                for what, w, places in camera_places(got, [v["name"] for v in want]):
+                    yield "%s %s" % (at, what), w, places
             for i, v in enumerate(want):
-                if named:   # cameras: by name, not by position
+                if named:   # by name, so that a wrong value is told from a wrong place
                     hit = [x for x in got or [] if isinstance(x, dict) and x.get("name") == v["name"]]
                     yield from walk(v, hit[0] if len(hit) == 1 else None, "%s[%s]" % (at, v["name"]))
                 else:
                     yield from walk(v, got[i] if isinstance(got, list) and len(got) == len(want) else None,
                                     "%s[%d]" % (at, i))
         elif not isinstance(want, str):
-            yield at, want, got if isinstance(got, (int, float)) else None
+            yield at, want, got if is_number(got) else None
 
     def run(fragment):
         def extract(tree, gen):
             want = {k: v for k, v in json.loads(gen[fragment]).items() if k not in ("estimates", "generated", "frame")}
-            for at, w, got in walk(want, pick(json.loads(tree.read(path))), ""):
+            for at, w, got in walk(want, pick(read_json(tree, path)), ""):
                 yield path, at, w, got
         return extract
     return run
@@ -345,61 +453,85 @@ def wc_footprint(path, patterns):
     return extract
 
 
-def hil_mounts(tree, gen):
-    path = "libraries/AP_HAL_Zephyr/boards/beagle/beaglebone_ai64/sim_state.c"
-    text = strip_comments(tree.read(path))
+# The camera mount of the CARLA bicycle (HIL) exercise: not the chair's, older than geometry v4 and relative to the
+# bicycle's actor origin, not to the rear axle. It is in two repositories: the HIL firmware simulates the IMUs of the
+# cameras that rig_carla.json renders. So it is ONE unit: both files must hold exactly this mount, all of it. A single
+# value, a camera or one whole file moved to the chair's mount is drift. Moving the pair is an open decision; it is then
+# made here, once for both.
+_EXERCISE = "CARLA bicycle mount, not the chair's; sim_state.c and rig_carla.json only change together"
+_HIL = "libraries/AP_HAL_Zephyr/boards/beagle/beaglebone_ai64/sim_state.c"
+_CARLA = "packages/camingest/config/rig_carla.json"
+_MOUNT = {n: {"x": x, "y": y, "z": 0.75, "yaw_deg": yaw, "pitch_deg": -17.0, "roll_deg": 0.0}
+          for n, x, y, yaw in (("fl", 0.6, 0.28, 25.0), ("fr", 0.6, -0.28, -25.0),
+                               ("rl", -0.9, 0.28, 140.0), ("rr", -0.9, -0.28, -140.0))}
+
+
+def carla_mount(tree):
+    cams = read_json(tree, _CARLA)
+    cams = cams.get("cameras") if isinstance(cams, dict) else None
+    for what, want, got in camera_places(cams, list(CAMERAS)):
+        yield "cameras " + what, want, got
+    for n in CAMERAS:
+        hit = [c for c in cams or [] if isinstance(c, dict) and c.get("name") == n]
+        pose = hit[0].get("pose") if len(hit) == 1 else None
+        for k, want in _MOUNT[n].items():
+            got = pose.get(k) if isinstance(pose, dict) else None
+            yield "%s.%s" % (n, k), want, got if is_number(got) else None
+
+
+def hil_mount(tree):
+    text = strip_comments(tree.read(_HIL))
     num = r"\s*(-?[\d.]+)\s*"
     yaw = re.search(r"cam_yaw_deg\[2\]\s*=\s*\{%s,%s\}" % (num, num), text)
     pitch = re.search(r"cam_pitch_deg\[2\]\s*=\s*\{%s,%s\}" % (num, num), text)
-    poses = {c["name"]: c["pose"] for c in json.loads(gen[RIG])["cameras"]}
+    # cams[i] goes with cam_yaw_deg[i]: the place counts, not only the id
+    yield "cams order", [0, 1], [int(i) for i in re.findall(r"\{\s*\.id\s*=\s*(\d+)\s*,\s*\.r\s*=", text)]
     for i, n in enumerate(("fl", "fr")):
         r = re.search(r"\.id\s*=\s*%d\s*,\s*\.r\s*=\s*\{%s,%s,%s\}" % (i, num, num, num), text)
         for j, k in enumerate("xyz"):
-            yield path, "%s.%s" % (n, k), poses[n][k], float(r.group(j + 1)) if r else None
-        yield path, "%s.yaw_deg" % n, poses[n]["yaw_deg"], float(yaw.group(i + 1)) if yaw else None
-        yield path, "%s.pitch_deg" % n, poses[n]["pitch_deg"], float(pitch.group(i + 1)) if pitch else None
+            yield "%s.%s" % (n, k), _MOUNT[n][k], float(r.group(j + 1)) if r else None
+        yield "%s.yaw_deg" % n, _MOUNT[n]["yaw_deg"], float(yaw.group(i + 1)) if yaw else None
+        yield "%s.pitch_deg" % n, _MOUNT[n]["pitch_deg"], float(pitch.group(i + 1)) if pitch else None
 
 
 CONSUMERS = {
-    "ardupilot": [plant_header, hil_mounts],
+    "ardupilot": [plant_header],
     "chariot_ws": [
         json_leaves("config/chair_plant.json", lambda d: d.get("geometry"))(PLANT),
         json_leaves("config/rig_sitl.json")(SITL),
         json_leaves("packages/camingest/config/rig.json")(RIG),
-        json_leaves("packages/camingest/config/rig_carla.json")(RIG),
         wc_footprint("packages/wc/core/wc_grid.hh", r"\bdouble\s+%s\s*=\s*([\d.]+)\s*;"),
         wc_footprint("packages/wc/system/wc/package.art", r"\b%s\s*:\s*float\s*=\s*([\d.]+)"),
     ],
 }
 
-# Differences reported but not failed: the camera mount of the CARLA bicycle (HIL) exercise, older than geometry v4 and
-# relative to the bicycle's actor origin, not to the rear axle. The HIL firmware simulates the IMUs of the cameras that
-# rig_carla.json renders, so correcting one file alone would break the pair. Moving both to the chair's mount is an open
-# decision. The recorded value is pinned: any other value is drift.
-_EXERCISE = "CARLA bicycle mount, not the chair's; sim_state.c and rig_carla.json only change together"
-_HIL = "libraries/AP_HAL_Zephyr/boards/beagle/beaglebone_ai64/sim_state.c"
-_CARLA = "packages/camingest/config/rig_carla.json"
-_MOUNT = {n: {"x": 0.6 if n in ("fl", "fr") else -0.9, "y": 0.28 if n in ("fl", "rl") else -0.28, "z": 0.75,
-              "pitch_deg": -17.0} for n in CAMERAS}
-KNOWN = {(_CARLA, "cameras[%s].pose.%s" % (n, k)): (v, _EXERCISE) for n in CAMERAS for k, v in _MOUNT[n].items()}
-KNOWN.update({(_HIL, "%s.%s" % (n, k)): (v, _EXERCISE) for n in ("fl", "fr") for k, v in _MOUNT[n].items()})
+EXERCISE = {"ardupilot": (_HIL, hil_mount), "chariot_ws": (_CARLA, carla_mount)}
 
 
 def check(consumer, tree, gen):
     """-> (compared, drift lines, known-difference lines). Exact comparison: a consumer holds the generated number."""
     n, bad, known = 0, [], []
+
+    def compare(path, field, want, got, source):
+        if got == want:
+            return True
+        bad.append("%s %s: consumer %s, %s %r" % (path, field, "NOT FOUND" if got is None else repr(got), source, want))
+        return False
+
     for extract in CONSUMERS[consumer]:
         try:
             for path, field, want, got in extract(tree, gen):
                 n += 1
-                if got == want:
-                    continue
-                line = "%s %s: consumer %s, generated %r" % (path, field, "NOT FOUND" if got is None else repr(got), want)
-                pinned = KNOWN.get((path, field))
-                if pinned and got == pinned[0]:
-                    known.append("%s (%s)" % (line, pinned[1]))
-                else:
-                    bad.append(line)
+                compare(path, field, want, got, "generated")
+        except (GeometryError, ValueError) as e:
+            bad.append(str(e))
+    if consumer in EXERCISE:
+        path, extract = EXERCISE[consumer]
+        try:
+            same = [compare(path, field, want, got, "exercise mount") for field, want, got in extract(tree)]
+            n += len(same)
+            if all(same):
+                known.append("%s: %d values are the exercise mount (%s)" % (path, len(same), _EXERCISE))
         except (GeometryError, ValueError) as e:
             bad.append(str(e))
     return n, bad, known

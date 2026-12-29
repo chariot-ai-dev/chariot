@@ -61,4 +61,14 @@ One selection drives everything. `generate`, `check-checkout` and `edges` all us
 | `geometry.py check ardupilot --tree DIR [--rev SHA]` | the fork's simulated chair against the generated values; `--rev` reads a commit without a checkout |
 | `geometry.py check chariot_ws --tree DIR` | the prototype workspace's plant file, camera rigs and WcTraj footprint defaults |
 
-A missing file or value is drift, not a skip. Differences listed in `KNOWN` are printed and pinned to their recorded value.
+A missing file or value is drift, not a skip. The checks read strictly:
+
+- **Camera lists** must have the generated names in the generated order: their readers take them by position.
+- **The CARLA bicycle exercise's camera mount** (`rig_carla.json` and the HIL firmware's `sim_state.c`) is one unit. Each
+  file must hold all of the recorded mount. It is printed as `KNOWN`; one value moved to the chair's mount is drift.
+- **JSON** with `NaN`, `Infinity` or a key given twice is refused.
+
+`generate` refuses a source with a number that is not finite, a point without exactly three coordinates, a length that is
+not positive or a key given twice. The manifest's `status` says how each value is known. A value listed under `derived` is
+never surer than the weakest one it rests on, and `assumptions` names measured values whose error can exceed
+`uncertainty_m`.

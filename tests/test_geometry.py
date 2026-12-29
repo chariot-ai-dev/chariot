@@ -69,6 +69,11 @@ static const double cam_pitch_deg[2] = {-17.0, -17.0};
 """
 
 
+# the CARLA bicycle exercise's camera mount, in rig_carla.json and in the HIL firmware's sim_state.c
+MOUNT = {n: {"x": x, "y": y, "z": 0.75, "yaw_deg": yaw, "pitch_deg": -17, "roll_deg": 0}
+         for n, x, y, yaw in (("fl", 0.6, 0.28, 25), ("fr", 0.6, -0.28, -25), ("rl", -0.9, 0.28, 140), ("rr", -0.9, -0.28, -140))}
+
+
 def write(root, files):
     for p, text in files.items():
         os.makedirs(os.path.dirname(os.path.join(root, p)), exist_ok=True)
@@ -99,8 +104,7 @@ class Case(unittest.TestCase):
         rig = json.loads(self.gen[G.RIG])
         exercise = json.loads(self.gen[G.RIG])
         for c in exercise["cameras"]:
-            for k in c["pose"]:
-                c["pose"][k] = G.KNOWN.get((G._CARLA, "cameras[%s].pose.%s" % (c["name"], k)), (c["pose"][k],))[0]
+            c["pose"] = dict(MOUNT[c["name"]])
         files = {"config/chair_plant.json": {"geometry": json.loads(self.gen[G.PLANT]), "drive": {"pwm_min": 1000}},
                  "config/rig_sitl.json": json.loads(self.gen[G.SITL]),
                  "packages/camingest/config/rig.json": rig, G._CARLA: exercise}
@@ -179,6 +183,79 @@ class Generate(Case):
         with self.assertRaisesRegex(G.GeometryError, "rear end is ahead"):
             G.render(short.encode())
 
+    def refused(self, old, new, why):
+        self.assertIn(old, YAML)
+        with self.assertRaisesRegex(G.GeometryError, why):
+            G.render(YAML.replace(old, new, 1).encode())
+
+    def test_a_number_that_is_not_finite_is_refused(self):
+        # every comparison with NaN is false: it would pass each consistency check
+        for v in (".nan", ".inf", "-.inf"):
+            self.refused("track_m: 0.565 ", "track_m: %s " % v, "drive.track_m")
+        self.refused("yaw_deg: 25.0", "yaw_deg: .nan", "cameras.fl.yaw_deg")
+        self.refused("[0.425, 0.290, 0.500]", "[0.425, .nan, 0.500]", "cameras.fl.mount_xyz")
+        self.refused("uncertainty_m: {x: 0.02", "uncertainty_m: {x: .inf", "uncertainty_m.x")
+
+    def test_a_value_that_is_no_number_is_refused(self):
+        self.refused("track_m: 0.565 ", 'track_m: "0.565" ', "drive.track_m")
+        self.refused("roll_deg: 0.0", "roll_deg: false", "cameras.roll_deg")
+
+    def test_a_length_that_is_not_positive_is_refused(self):
+        self.refused("caster_trail_m: 0.060", "caster_trail_m: -0.060", "drive.caster_trail_m")
+        self.refused("height_m: 0.960", "height_m: 0", "chair.height_m")
+
+    def test_coordinates_need_exactly_three_numbers(self):
+        self.refused("caster_left: [0.570, 0.280, -0.057]", "caster_left: [0.570, 0.280]", "points.caster_left")
+        self.refused("caster_left: [0.570, 0.280, -0.057]", "caster_left: [0.570, 0.280, -0.057, 1]", "points.caster_left")
+        self.refused("[0.425, 0.290, 0.500]", "[0.425, 0.290, 0.500, 0.0]", "cameras.fl.mount_xyz")
+        text = YAML.replace("lens_offset: unknown", "lens_offset: measured").replace("null", "[0.03, 0.0, 0.0]")
+        with self.assertRaisesRegex(G.GeometryError, "cameras.fl.lens_offset_xyz"):
+            G.render(text.replace("[0.03, 0.0, 0.0]", "[0.03, 0.0]", 1).encode())
+
+    def test_a_key_given_twice_is_refused(self):
+        self.refused("drive:\n", "drive:\n  track_m: 0.540   # estimate\n", "track_m.*twice")
+
+    def status(self, *edits):
+        text = YAML
+        for old, new in edits:
+            self.assertIn(old, text)
+            text = text.replace(old, new)
+        files = G.build(text.encode(), "a" * 40)
+        return json.loads(files["manifest.json"]), json.loads(files[G.SITL])["estimates"]
+
+    def test_a_derived_value_is_no_surer_than_what_it_rests_on(self):
+        m, est = self.status(("caster_swivel_x_m: 0.630         # measured", "caster_swivel_x_m: 0.630   # estimate"))
+        self.assertEqual(m["status"]["wheelbase"], "estimate")
+        self.assertIn("chassis.front_casters.wheelbase_m", est)
+        self.assertIn("chassis.front_casters.centres", est)
+        m, est = self.status(("caster_radius_m: 0.1016          # maker", "caster_radius_m: 0.1016   # estimate"))
+        self.assertEqual((m["status"]["caster_z"], m["status"]["wheelbase"]), ("estimate", "measured"))
+        self.assertIn("chassis.front_casters.centres", est)
+        self.assertIn("chassis.front_casters.radius_m", est)
+        m, est = self.status(("rear_wheel_radius_m: 0.15875     # maker", "rear_wheel_radius_m: 0.15875   # estimate"))
+        self.assertEqual(m["status"]["caster_z"], "estimate")
+        self.assertIn("chassis.rear_wheels.radius_m", est)
+
+    def test_a_derived_value_keeps_its_own_doubt(self):
+        m, _ = self.status(("wheelbase_m: 0.570               # measured", "wheelbase_m: 0.570   # estimate"))
+        self.assertEqual(m["status"]["wheelbase"], "estimate")
+
+    def test_the_manifest_tells_derived_from_measured(self):
+        m, est = self.status()
+        self.assertEqual(est, ["cameras.x", "cameras.y", "cameras.above_ground_m"])
+        self.assertEqual(m["derived"]["wheelbase"], ["caster_swivel_x", "caster_trail"])
+        self.assertEqual(m["derived"]["caster_z"], ["caster_radius", "wheel_radius"])
+        self.assertEqual((m["status"]["length"], m["status"]["outline_length"]), ("maker", "measured"))
+        self.assertEqual(m["status"]["caster_z"], "maker")   # two nominal radii: not measured
+
+    def test_the_manifest_names_the_assumption_under_the_track(self):
+        self.assertEqual(self.status()[0]["assumptions"], {})
+        m, _ = self.status(("# measured: rear wheel centre to centre",
+                            "# measured: rear wheel centre to centre (one assumption: section 5)"))
+        self.assertEqual(list(m["assumptions"]), ["track"])
+        self.assertIn("one assumption: section 5", m["assumptions"]["track"])
+        self.assertIn("track", m["derived"]["rear_wheel_centres"])
+
     def test_plant_values_come_before_other_mentions_of_their_key(self):
         # the simulator and the firmware's host test take the first occurrence of a key
         text = self.gen[G.PLANT]
@@ -223,7 +300,8 @@ class Verify(Case):
 class Check(Case):
     def test_fork_with_the_right_numbers(self):
         n, bad, known = self.fork()
-        self.assertEqual((n, bad, len(known)), (12, [], 8))
+        self.assertEqual((bad, len(known)), ([], 1))
+        self.assertGreaterEqual(n, 12)
 
     def test_wrong_track_is_named(self):
         bad = self.fork(track="0.56")[1]
@@ -250,24 +328,84 @@ class Check(Case):
         for old, new in (("0.565", "0.54"), ("status: measured", "status: decision")):
             self.assertIn("is not the generated", self.fork(**names, **{G.COPY: self.gen[G.HEADER].replace(old, new)})[1][0])
 
-    def test_a_known_difference_is_pinned_to_its_value(self):
-        n, bad, known = self.fork(cam_x="0.7")
-        self.assertEqual((len(known), len(bad)), (7, 1))
-        self.assertIn("fl.x: consumer 0.7", bad[0])
+    def test_the_exercise_mount_is_one_unit(self):
+        n, bad, known = self.fork()
+        self.assertEqual((bad, len(known)), ([], 1))
+        self.assertIn("CARLA bicycle", known[0])
+        bad = self.fork(cam_x="0.7")[1]
+        self.assertEqual(len(bad), 1)
+        self.assertIn("fl.x: consumer 0.7, exercise mount 0.6", bad[0])
+        # the chair's own value is no excuse: the other three cameras, and the other repository, stay where they are
+        self.assertIn("fl.x: consumer 0.425, exercise mount 0.6", self.fork(cam_x="0.425")[1][0])
+
+    def test_a_carla_camera_at_the_chairs_mount_is_drift(self):
+        def mix(files):
+            files[G._CARLA]["cameras"][0]["pose"]["x"] = 0.425
+        self.assertEqual(len(self.workspace(mix)[1]), 1)
+
+        def move_all(files):   # only this half of the pair
+            files[G._CARLA]["cameras"] = json.loads(self.gen[G.RIG])["cameras"]
+        self.assertTrue(self.workspace(move_all)[1])
+
+    def test_the_firmwares_cameras_are_read_by_position(self):
+        rows = SIM_STATE % "0.6"
+        a, b = [x for x in rows.splitlines(True) if ".id" in x]
+        self.assertTrue(self.fork(**{G._HIL: rows.replace(a + b, b + a)})[1])
 
     def test_workspace(self):
         n, bad, known = self.workspace()
-        self.assertEqual((n, bad, len(known)), (97, [], 16))
+        self.assertEqual((bad, len(known)), ([], 1))
+        self.assertGreaterEqual(n, 97)
 
-    def test_workspace_camera_is_matched_by_name(self):
-        def swap(files):
-            files["packages/camingest/config/rig.json"]["cameras"].reverse()
-        self.assertEqual(self.workspace(swap)[1], [])
-
+    def test_workspace_wrong_camera_is_named(self):
         def move(files):
             files["packages/camingest/config/rig.json"]["cameras"][0]["pose"]["x"] = 0.36
         self.assertEqual(self.workspace(move)[1],
                          ["packages/camingest/config/rig.json cameras[fl].pose.x: consumer 0.36, generated 0.425"])
+
+    def test_workspace_camera_order_is_checked(self):
+        # the readers take the list by position: camera 0's stream gets the first pose, whatever its name
+        for path in ("packages/camingest/config/rig.json", "config/rig_sitl.json", G._CARLA):
+            def swap(files):
+                files[path]["cameras"].reverse()
+            bad = self.workspace(swap)[1]
+            self.assertEqual(len(bad), 1, path)
+            self.assertIn("%s cameras order: consumer ['rr', 'rl', 'fr', 'fl']" % path, bad[0])
+
+    def test_workspace_camera_list_must_be_complete_and_unique(self):
+        def extra(files):
+            files["packages/camingest/config/rig.json"]["cameras"].append({"name": "rear"})
+
+        def twice(files):
+            cams = files["packages/camingest/config/rig.json"]["cameras"]
+            cams.append(cams[0])
+        for edit in (extra, twice):
+            self.assertTrue(self.workspace(edit)[1])
+
+    def test_workspace_camera_number_must_match_its_place(self):
+        def number(files):
+            for c, k in zip(files["config/rig_sitl.json"]["cameras"], (0, 1, 3, 2)):
+                c["cam"] = k
+        self.assertEqual(self.workspace(number)[1],
+                         ["config/rig_sitl.json cameras cam: consumer [0, 1, 3, 2], generated [0, 1, 2, 3]"])
+
+    def test_workspace_json_is_strict(self):
+        def nan(files):   # a value the check does not compare: the file is no JSON for its other readers
+            files["config/chair_plant.json"]["drive"]["pwm_min"] = float("nan")
+        self.assertIn("NaN", self.workspace(nan)[1][0])
+
+        def flag(files):
+            files["packages/camingest/config/rig.json"]["cameras"][0]["pose"]["roll_deg"] = False
+        self.assertEqual(len(self.workspace(flag)[1]), 1)
+
+    def test_a_json_key_given_twice_is_drift(self):
+        # the simulator takes the first occurrence, Python the last
+        self.workspace()
+        path = os.path.join(self.dir, "config/chair_plant.json")
+        with open(path) as f:
+            text = f.read()
+        write(self.dir, {"config/chair_plant.json": text.replace('"track_m"', '"track_m": 0.54, "track_m"', 1)})
+        self.assertIn("track_m", G.check("chariot_ws", G.Tree(self.dir), self.gen)[1][0])
 
 
 class Tracked(unittest.TestCase):
