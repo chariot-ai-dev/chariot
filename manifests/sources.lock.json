@@ -5,16 +5,16 @@
     {
       "id": "theia",
       "remote": "https://github.com/perotheia/theia.git",
-      "sha": "d4f625747b4555b689c198aa2630e33cd717b8b7",
+      "sha": "26efe3dd55a629295c3f3b251bcc0c39e893685a",
       "role": "platform",
       "modules": {
         "pero_theia": "."
       },
       "init_submodules": true,
       "license_review": "pending",
-      "notes": "Theia main d4f6257 (runtime 0.3.10: log rotation and follower by IVX at 09ee3cb; headers_id golden test d4f6257, id 3463fd4ef8b34ccf unchanged; live run on IVX's VM 2026-12-28). Earlier pin ea17965 (hermetic nanopb). Submodules: artheia 7f78e98, rf-theia f20d442, etcd-cpp-apiv3 c23845e (see gitlinks), unchanged. Prototype pin was 36c97f4e",
+      "notes": "Theia main 26efe3d (0.3.12: RDS on the pinned iceoryx 2.95.4 through a module extension, iox-roudi shipped as /opt/theia/bin/iox-roudi except on AGL; com TLS start fix 9a4c5ad; IVX offline agl/agl-pi4 build PASS 2026-12-29). Earlier pin d4f6257 (runtime 0.3.10). Submodules: artheia 3c8e4a3 (prebuilt path from config), rf-theia f20d442, etcd-cpp-apiv3 c23845e (see gitlinks). Prototype pin was 36c97f4e",
       "gitlinks": {
-        "artheia": "7f78e984e3ba992859881c8c5a2f54a51324d818",
+        "artheia": "3c8e4a327843cb9b5eeb20f6a765f09f4b053605",
         "rf-theia": "f20d4429eab935220c9ee297e25c5b6465dec6d1",
         "third_party/etcd-cpp-apiv3": "c23845ee907d8ef30fc6ba6c07d924982079023a"
       }
