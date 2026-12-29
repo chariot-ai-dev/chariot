@@ -69,6 +69,7 @@ A missing file or value is drift, not a skip. The checks read strictly:
 - **JSON** with `NaN`, `Infinity` or a key given twice is refused.
 
 `generate` refuses a source with a number that is not finite, a point without exactly three coordinates, a length that is
-not positive or a key given twice. The manifest's `status` says how each value is known. A value listed under `derived` is
+not positive or a key given twice. It also refuses a safety limit that is not outside the measured outline plus its
+uncertainty, or limits that contradict each other. The manifest's `status` says how each value is known. A value listed under `derived` is
 never surer than the weakest one it rests on, and `assumptions` names measured values whose error can exceed
 `uncertainty_m`.

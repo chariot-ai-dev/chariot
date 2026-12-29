@@ -52,6 +52,20 @@ cameras:
   rr: {mount_xyz: [-0.005, -0.210, 0.700], lens_offset_xyz: null, yaw_deg: -140.0, height_above_ground_m: 0.859}
   status: {yaw: decision, pitch: decision, mount_xyz: measured, lens_offset: unknown}
 """
+LIMITS = """\
+decided: {by: owner, date: "2026-12-29"}
+driving:
+  front_m: 0.95             # decision
+  rear_m: 0.25              # decision
+  side_m: 0.40              # decision
+turn_on_the_spot:
+  clear_radius_m: 1.03      # decision
+opening:
+  min_width_m: 0.80         # decision
+not_included:
+  - bags
+  - the stopping distance
+"""
 PLANT_H = """\
 // double track_m = 0.99;
 struct ChairPlantParams {
@@ -116,7 +130,7 @@ class Case(unittest.TestCase):
 
 class Generate(Case):
     def test_deterministic_and_independent_of_the_pin(self):
-        a, b, c = (G.build(YAML.encode(), x) for x in ("a" * 40, "a" * 40, "b" * 40))
+        a, b, c = (G.build(YAML.encode(), LIMITS.encode(), x) for x in ("a" * 40, "a" * 40, "b" * 40))
         self.assertEqual(a, b)
         self.assertEqual([p for p in a if a[p] != c[p]], ["manifest.json"])
         self.assertEqual(*(json.loads(x["manifest.json"])["content_hash"] for x in (a, c)))
@@ -128,7 +142,7 @@ class Generate(Case):
                       b"#define CHAIR_TRACK_IS_ESTIMATE 1\n", gen[G.HEADER])
         self.assertIn("track_m", json.loads(gen[G.PLANT])["estimates"])
         self.assertIn("chassis.rear_wheels.track_m", json.loads(gen[G.SITL])["estimates"])
-        self.assertEqual(json.loads(G.build(raw, "a")["manifest.json"])["status"]["track"], "estimate")
+        self.assertEqual(json.loads(G.build(raw, LIMITS.encode(), "a")["manifest.json"])["status"]["track"], "estimate")
 
     def test_a_measured_track_has_no_mark(self):
         self.assertIn("status: measured */\n#define CHAIR_TRACK_M 0.565\n#define CHAIR_TRACK_IS_ESTIMATE 0\n",
@@ -220,7 +234,7 @@ class Generate(Case):
         for old, new in edits:
             self.assertIn(old, text)
             text = text.replace(old, new)
-        files = G.build(text.encode(), "a" * 40)
+        files = G.build(text.encode(), LIMITS.encode(), "a" * 40)
         return json.loads(files["manifest.json"]), json.loads(files[G.SITL])["estimates"]
 
     def test_a_derived_value_is_no_surer_than_what_it_rests_on(self):
@@ -264,16 +278,16 @@ class Generate(Case):
 
     def test_reads_the_pinned_commit_not_the_working_tree(self):
         dev, out = os.path.join(self.dir, "dev"), os.path.join(self.dir, "out")
-        write(dev, {G.SOURCE_PATH: YAML})
+        write(dev, {G.SOURCE_PATH: YAML, G.LIMITS_PATH: LIMITS})
         git = ["git", "-C", dev, "-c", "user.name=t", "-c", "user.email=t@example.com"]
         for c in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"]):
             subprocess.run(git + c, check=True)
         sha = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-        write(dev, {G.SOURCE_PATH: YAML.replace("0.640", "0.700")})
+        write(dev, {G.SOURCE_PATH: YAML.replace("0.640", "0.700"), G.LIMITS_PATH: LIMITS.replace("0.95", "0.99")})
         locked, G.locked_commit = G.locked_commit, lambda: sha
         self.addCleanup(setattr, G, "locked_commit", locked)
         self.assertEqual(run("generate", "--device", dev, "--out", out)[0], 0)
-        self.assertEqual(G.tree_files(out), G.build(YAML.encode(), sha))
+        self.assertEqual(G.tree_files(out), G.build(YAML.encode(), LIMITS.encode(), sha))
         self.assertEqual(run("generate", "--device", dev, "--out", out, "--check")[0], 0)
         with open(os.path.join(out, G.HEADER), "a") as f:
             f.write("\n")
@@ -283,10 +297,83 @@ class Generate(Case):
         self.assertEqual(run("generate", "--device", dev, "--out", out)[0], 2)
 
 
+class Limits(Case):
+    def limits(self, *edits, chair=YAML):
+        text = LIMITS
+        for old, new in edits:
+            self.assertIn(old, text)
+            text = text.replace(old, new, 1)
+        return json.loads(G.render_limits(text.encode(), chair.encode())[G.LIMITS])
+
+    def refused(self, why, *edits, **kw):
+        with self.assertRaisesRegex(G.GeometryError, why):
+            self.limits(*edits, **kw)
+
+    def test_values_status_and_margins(self):
+        d = self.limits()
+        self.assertEqual(d["driving"], {"front_m": 0.95, "rear_m": 0.25, "side_m": 0.4})
+        self.assertEqual((d["turn_on_the_spot"], d["opening"]), ({"clear_radius_m": 1.03}, {"min_width_m": 0.8}))
+        self.assertEqual(d["status"], "decision: owner, 2026-12-29; not measured")
+        self.assertEqual(d["margin_m"]["over_outline"], {"front": 0.102, "rear": 0.091, "side": 0.08, "turn": 0.124})
+        self.assertEqual(d["margin_m"]["over_outline_and_uncertainty"],
+                         {"front": 0.082, "rear": 0.071, "side": 0.07, "turn": 0.101})
+        self.assertEqual(d["not_included"], ["bags", "the stopping distance"])
+        self.assertIn("sweep", d["use"])
+
+    def test_the_other_files_do_not_depend_on_them(self):
+        a = G.build(YAML.encode(), LIMITS.encode(), "a")
+        b = G.build(YAML.encode(), LIMITS.replace("rear_m: 0.25", "rear_m: 0.26").encode(), "a")
+        self.assertEqual({p for p in a if a[p] != b[p]}, {G.LIMITS, "manifest.json"})
+        for p, data in self.gen.items():
+            self.assertEqual(a[p].decode(), data)
+
+    def test_a_limit_inside_the_outline_or_its_uncertainty_is_refused(self):
+        # 0.86 is outside the outline (0.848) and inside its uncertainty (0.868); on the edge is not outside
+        for new in ("0.84", "0.86", "0.868"):
+            self.refused("driving.front_m", ("front_m: 0.95", "front_m: " + new))
+        self.refused("driving.rear_m", ("rear_m: 0.25", "rear_m: 0.17"))
+        self.refused("driving.side_m", ("side_m: 0.40", "side_m: 0.325"))
+        self.refused("turn_on_the_spot.clear_radius_m", ("clear_radius_m: 1.03", "clear_radius_m: 0.92"))
+
+    def test_a_chair_that_outgrows_a_limit_is_refused(self):
+        wide = YAML.replace("width_m: 0.640", "width_m: 0.800").replace("half_width_m: 0.320", "half_width_m: 0.400")
+        self.refused("driving.side_m", chair=wide)
+        vague = YAML.replace("{x: 0.02,", "{x: 0.10,")
+        self.refused("driving.rear_m", chair=vague)
+
+    def test_circle_and_box_must_agree(self):
+        for new in ("1.02", "1.04"):
+            self.refused("clear_radius_m.*corner", ("clear_radius_m: 1.03", "clear_radius_m: " + new))
+        self.refused("clear_radius_m.*corner", ("side_m: 0.40", "side_m: 0.42"), ("0.80", "0.84"))
+
+    def test_an_opening_must_let_the_box_through(self):
+        self.refused("min_width_m", ("min_width_m: 0.80", "min_width_m: 0.79"))
+
+    def test_only_a_marked_decision_counts(self):
+        self.refused("driving.front_m", ("0.95             # decision", "0.95             # estimate"))
+        self.refused("driving.front_m", ("0.95             # decision", "0.95"))
+        self.refused("decided", ('{by: owner, date: "2026-12-29"}', "{by: owner}"))
+
+    def test_the_file_is_read_strictly(self):
+        self.refused("driving.front_m", ("0.95", ".nan"))
+        self.refused("driving.rear_m", ("0.25", "-0.25"))
+        self.refused("driving.rear_m.*twice", ("driving:\n", "driving:\n  rear_m: 0.3 # decision\n"))
+        self.refused("rear_m", ("  rear_m: 0.25              # decision\n", ""))
+        self.refused("top_m", ("driving:\n", "driving:\n  top_m: 1.5   # decision\n"))   # it would be dropped unseen
+        self.refused("doorway", ("not_included:", "doorway: {}\nnot_included:"))
+        self.refused("not_included", ("  - bags\n  - the stopping distance\n", ""))
+
+    def test_the_manifest_names_their_source(self):
+        m = json.loads(G.build(YAML.encode(), LIMITS.encode(), "a")["manifest.json"])
+        self.assertEqual(m["limits_source"], {"path": G.LIMITS_PATH, "sha256": G.sha256(LIMITS.encode())})
+        self.assertIn(G.LIMITS, m["outputs"])
+        self.assertNotIn("front", m["status"])
+
+
 class Verify(Case):
     def setUp(self):
         super().setUp()
-        write(self.dir, G.build(YAML.encode(), "a" * 40))
+        write(self.dir, G.build(YAML.encode(), LIMITS.encode(), "a" * 40))
 
     def test_good_other_pin_edited_and_missing(self):
         self.assertEqual(G.verify(self.dir, "a" * 40), [])

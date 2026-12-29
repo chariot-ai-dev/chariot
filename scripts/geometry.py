@@ -6,7 +6,7 @@
   geometry.py check CONSUMER --tree DIR [--rev SHA] [--generated DIR]
                                                             a consumer's own files against the generated values
 
-`generate` reads geometry/chair-geometry.yaml from the commit locked in manifests/sources.lock.json, as a git object:
+`generate` reads geometry/chair-geometry.yaml and geometry/safety-limits.yaml from the commit locked in manifests/sources.lock.json, as a git object:
 DIR's checked-out branch and uncommitted edits have no influence. CONSUMER is a key of CONSUMERS below.
 Exit code: 0 good, 1 drift or stale, 2 unusable input. A value that cannot be found is drift, never a skip.
 """
@@ -24,12 +24,14 @@ import yaml
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE_ID = "chariot-device"
 SOURCE_PATH = "geometry/chair-geometry.yaml"
+LIMITS_PATH = "geometry/safety-limits.yaml"   # decided, not measured: a source of its own
 OUT = os.path.join("config", "geometry")
 HEADER = "firmware/SIM_ChairGeometry.h"
 COPY = "libraries/SITL/SIM_ChairGeometry.h"   # where the ArduPilot fork keeps it
 PLANT = "plant/chair_plant.geometry.json"
 RIG = "cameras/rig_poses.json"
 SITL = "cameras/rig_sitl.geometry.json"
+LIMITS = "limits/safety_limits.json"
 CAMERAS = ("fl", "fr", "rl", "rr")
 # the first word of a value's comment in the yaml says how it is known
 STATUSES = ("maker", "measured", "decision", "estimate")
@@ -102,24 +104,24 @@ def comment(text, section, key):
     raise GeometryError("%s.%s is missing" % (section, key))
 
 
-def refuse_twice(node, at=""):
+def refuse_twice(node, at="", path=SOURCE_PATH):
     """yaml.safe_load silently keeps the last of two equal keys"""
     if isinstance(node, yaml.MappingNode):
         keys = [k.value for k, _ in node.value]
         for k, v in node.value:
             if keys.count(k.value) > 1:
-                raise GeometryError("%s: %s%s is given twice" % (SOURCE_PATH, at, k.value))
-            refuse_twice(v, "%s%s." % (at, k.value))
+                raise GeometryError("%s: %s%s is given twice" % (path, at, k.value))
+            refuse_twice(v, "%s%s." % (at, k.value), path)
+
+
+def number_at(at, v, positive=False, path=SOURCE_PATH):
+    if not is_number(v) or (positive and v <= 0):
+        raise GeometryError("%s: %s: %r is not a %s" % (path, at, v, "positive length" if positive else "finite number"))
 
 
 def check_numbers(g):
     """every number this tool uses is finite, every point has three. Without this a NaN passes: no comparison with it
     is ever true."""
-    def number_at(at, v, positive=False):
-        if not is_number(v) or (positive and v <= 0):
-            raise GeometryError("%s: %s: %r is not a %s" % (SOURCE_PATH, at, v, "positive length" if positive
-                                                           else "finite number"))
-
     def point(at, v):
         if not isinstance(v, list) or len(v) != 3:
             raise GeometryError("%s: %s: %r is not [x, y, z]" % (SOURCE_PATH, at, v))
@@ -300,15 +302,85 @@ def render(raw):
             SITL: dump(sitl)}
 
 
+LIMIT_KEYS = {"driving": ("front_m", "rear_m", "side_m"), "turn_on_the_spot": ("clear_radius_m",),
+              "opening": ("min_width_m",)}
+ROUNDING = 0.005   # the limits are decided to the centimetre
+
+
+def load_limits(raw):
+    """yaml bytes -> the safety limits. Exactly the known keys: one this tool does not know would be dropped unseen."""
+    def bad(what):
+        raise GeometryError("%s: %s" % (LIMITS_PATH, what))
+
+    def exactly(at, d, keys):
+        if not isinstance(d, dict) or set(d) != set(keys):
+            bad("%s has %s, not %s" % (at, sorted(d) if isinstance(d, dict) else repr(d), sorted(keys)))
+
+    text = raw.decode()
+    refuse_twice(yaml.compose(text), path=LIMITS_PATH)
+    d = yaml.safe_load(text)
+    exactly("the file", d, ("decided", *LIMIT_KEYS, "not_included"))
+    exactly("decided", d["decided"], ("by", "date"))
+    for section, keys in LIMIT_KEYS.items():
+        exactly(section, d[section], keys)
+        for k in keys:
+            number_at("%s.%s" % (section, k), d[section][k], positive=True, path=LIMITS_PATH)
+            if comment(text, section, k)[0] != "decision":
+                bad("%s.%s is not marked as a decision" % (section, k))
+    if not isinstance(d["not_included"], list) or not all(isinstance(x, str) for x in d["not_included"]):
+        bad("not_included is not a list of texts")
+    return d
+
+
+def render_limits(raw, chair_raw):
+    """yaml bytes of the limits and of the chair -> {relative path: bytes}. Refuses a limit that is not outside the
+    measured outline plus its uncertainty, and limits that do not agree with each other."""
+    d, (g, _, _) = load_limits(raw), load(chair_raw)
+    b, u = g["base_link"], g["uncertainty_m"]
+    box, radius, opening = d["driving"], d["turn_on_the_spot"]["clear_radius_m"], d["opening"]["min_width_m"]
+
+    def margins(dx, dy):
+        front, rear, side = b["front_extremity_x_m"] + dx, b["axle_from_rear_extremity_m"] + dx, b["half_width_m"] + dy
+        return {"front": box["front_m"] - front, "rear": box["rear_m"] - rear, "side": box["side_m"] - side,
+                "turn": radius - math.hypot(max(front, rear), side)}
+
+    nominal, worst = margins(0.0, 0.0), margins(u["x"], u["y"])
+    for k, at in (("front", "driving.front_m"), ("rear", "driving.rear_m"), ("side", "driving.side_m"),
+                  ("turn", "turn_on_the_spot.clear_radius_m")):
+        if worst[k] <= 1e-9:
+            raise GeometryError("%s: %s is not outside the outline plus its uncertainty: margin %.3f"
+                                % (LIMITS_PATH, at, worst[k]))
+    corner = math.hypot(max(box["front_m"], box["rear_m"]), box["side_m"])
+    if abs(radius - corner) > ROUNDING:
+        raise GeometryError("%s: turn_on_the_spot.clear_radius_m %r does not agree with the box's corner at %.3f"
+                            % (LIMITS_PATH, radius, corner))
+    if opening < 2 * box["side_m"] - 1e-9:
+        raise GeometryError("%s: opening.min_width_m %r is narrower than the box, 2 x %r"
+                            % (LIMITS_PATH, opening, box["side_m"]))
+    doc = {"frame": "base_link: the rear (drive) axle midpoint, x forward, y left; metres",
+           "status": "decision: %s, %s; not measured" % (d["decided"]["by"], d["decided"]["date"]),
+           **{k: d[k] for k in LIMIT_KEYS},
+           "use": "driving is a box fixed to the chair: sweep it along the whole motion, not only its start and end. "
+                  "clear_radius_m is the same limit for a full turn on the spot, the box's front corner (%.4f) to the "
+                  "centimetre. Refuse an opening narrower than min_width_m." % corner,
+           "margin_m": {"over_outline": {k: round(v, 3) for k, v in nominal.items()},
+                        "over_outline_and_uncertainty": {k: round(v, 3) for k, v in worst.items()}},
+           "not_included": d["not_included"],
+           "generated": "GENERATED by chariot scripts/geometry.py, do not edit. Source: chariot-device %s, %s; margins "
+                        "against %s, %s" % (LIMITS_PATH, sha256(raw), SOURCE_PATH, sha256(chair_raw))}
+    return {LIMITS: (json.dumps(doc, indent=2, allow_nan=False) + "\n").encode()}
+
+
 def content_hash(files):
     """over the sorted (path, sha256) pairs of the outputs"""
     return sha256("".join("%s  %s\n" % (sha256(files[p]), p) for p in sorted(files)).encode())
 
 
-def build(raw, commit):
-    files, (g, status, assumptions) = render(raw), load(raw)
+def build(raw, limits_raw, commit):
+    files, (g, status, assumptions) = {**render(raw), **render_limits(limits_raw, raw)}, load(raw)
     manifest = {"schema_version": 1, "generator": "scripts/geometry.py",
                 "source": {"id": SOURCE_ID, "commit": commit, "path": SOURCE_PATH, "sha256": sha256(raw)},
+                "limits_source": {"path": LIMITS_PATH, "sha256": sha256(limits_raw)},
                 "status": status, "derived": {k: list(v) for k, v in DERIVED.items()}, "assumptions": assumptions,
                 "uncertainty_m": g["uncertainty_m"],
                 "outputs": {p: sha256(files[p]) for p in sorted(files)},
@@ -557,7 +629,7 @@ def main(argv=None):
     try:
         commit = locked_commit()
         if a.cmd == "generate":
-            files = build(git_show(a.device, commit, SOURCE_PATH), commit)
+            files = build(git_show(a.device, commit, SOURCE_PATH), git_show(a.device, commit, LIMITS_PATH), commit)
             old = tree_files(a.out)
             stale = sorted(p for p in set(old) | set(files) if old.get(p) != files.get(p))
             if a.check:
