@@ -10,3 +10,6 @@ __pycache__/
 .venv/
 .bazelrc.user
 .bazelrc.host
+
+# theia install writes development certificates here
+/deploy/certs/
