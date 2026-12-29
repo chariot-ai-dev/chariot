@@ -44,10 +44,10 @@
     {
       "id": "chariot-device",
       "remote": "https://github.com/chariot-ai-dev/chariot-device.git",
-      "sha": "b63f74e7599ae1e04204028aab82f89bdedd4549",
+      "sha": "c1fb8605c1c37fb74cbedcd573e6173e8cfb913c",
       "role": "component",
       "license_review": "pending",
-      "notes": "device main b63f74e (wc-hardware b792402 design: pins, KiCad, harness, BOM, geometry master; no Bazel module, checked by make in its CI). Step 4 pin was 80cc1d5; f576074 (requirements.txt, docs, CI) and b63f74e (MIGRATION source line) are the review follow-ups (s-42a1c9de)"
+      "notes": "device main c1fb860: chair geometry v4, measured. Design as at b63f74e (wc-hardware b792402 design: pins, KiCad, harness, BOM, geometry master; no Bazel module, checked by make in its CI). Step 4 pin was 80cc1d5; f576074 (requirements.txt, docs, CI) and b63f74e (MIGRATION source line) are the review follow-ups (s-42a1c9de)"
     },
     {
       "id": "chariot-firmware",

@@ -3,29 +3,36 @@
   "generator": "scripts/geometry.py",
   "source": {
     "id": "chariot-device",
-    "commit": "b63f74e7599ae1e04204028aab82f89bdedd4549",
+    "commit": "c1fb8605c1c37fb74cbedcd573e6173e8cfb913c",
     "path": "geometry/chair-geometry.yaml",
-    "sha256": "sha256:a85ec8f0bcad8929ddef8bd866bb03fba360d2d51f5084d7cbc1ec16b4d08ac5"
+    "sha256": "sha256:af9e785a181743891e3518bbd98326bbd8d7df46fde3002f74c80c8707cd766c"
   },
   "status": {
-    "track": "estimate",
+    "track": "measured",
     "wheel_radius": "maker",
-    "wheelbase": "estimate",
+    "wheelbase": "measured",
     "caster_radius": "maker",
-    "caster_spacing": "estimate",
-    "axle_from_rear": "estimate",
+    "caster_spacing": "measured",
+    "front_end": "measured",
+    "axle_from_rear": "measured",
     "length": "maker",
     "width": "maker",
     "height": "maker",
     "camera_yaw": "decision",
     "camera_pitch": "decision",
-    "camera_xyz": "estimate"
+    "camera_mount_xyz": "measured",
+    "camera_lens_offset": "unknown"
+  },
+  "uncertainty_m": {
+    "x": 0.02,
+    "y": 0.01,
+    "z": 0.01
   },
   "outputs": {
-    "cameras/rig_poses.json": "sha256:985ca6ccb02392bc71ced959d30ff9c33e1c5cecdefe711a19bc26559bbf914a",
-    "cameras/rig_sitl.geometry.json": "sha256:a210c9adfc4ea837661616ed16811ae4584aa7c6f17436ef1a8ef0732069a7af",
-    "firmware/SIM_ChairGeometry.h": "sha256:829128a2d61077676ff96a7534b3c33f09f4a088591a9bf47239dc8cca0118c3",
-    "plant/chair_plant.geometry.json": "sha256:130ffbd231773d086cc342a2f839c1db99d8e0e3247fffbd45e375f892823b0e"
+    "cameras/rig_poses.json": "sha256:6009ee24c74ce898412e444d2f07c30741c08740832e7dfa7056c4fc25d72000",
+    "cameras/rig_sitl.geometry.json": "sha256:c1a83b4890fa7d1cb1e705c327769ec14d9cd14f8b7ea9df5eac6fcf7c2bc838",
+    "firmware/SIM_ChairGeometry.h": "sha256:9ffcf136314c07ba0d4526f623712da0e1e5f2313eccc963d935d6871be3954e",
+    "plant/chair_plant.geometry.json": "sha256:052b23e551c991a50f1dc9b67d3368e908d24fefb242d8d0bfcddfedc16d0310"
   },
-  "content_hash": "sha256:8bb28f17bd9ae463d54e055b7a44ed96d9127a4fb2957830df50da0fd68b3b8a"
+  "content_hash": "sha256:e41243c4f7a3f499e165f54fac4d5726c3102b1a51ecbfab2a441bdda6c2303d"
 }

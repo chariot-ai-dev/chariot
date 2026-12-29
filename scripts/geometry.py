@@ -32,6 +32,8 @@ SITL = "cameras/rig_sitl.geometry.json"
 CAMERAS = ("fl", "fr", "rl", "rr")
 # the first word of a value's comment in the yaml says how it is known
 STATUSES = ("maker", "measured", "decision", "estimate")
+LENS = ("measured", "estimate", "unknown")   # cameras.status.lens_offset; unknown: it is null and counts as zero
+OUTLINE = "the chair's outline, no safety margin: chariot-device geometry/CHAIR-GEOMETRY.md section 4"
 
 
 class GeometryError(Exception):
@@ -85,11 +87,17 @@ def load(raw):
         r, h = dr["rear_wheel_radius_m"], b["height_above_ground_m"]
         same = [
             ("base_link.height_above_ground_m / drive.rear_wheel_radius_m", h, r, 1e-9),
+            # the maker's length against a measured outline: equal only within the measurement's uncertainty
             ("base_link.front_extremity_x_m / length - axle_from_rear", b["front_extremity_x_m"],
-             ch["length_m"] - b["axle_from_rear_extremity_m"], 1e-9),
+             ch["length_m"] - b["axle_from_rear_extremity_m"], g["uncertainty_m"]["x"]),
             ("base_link.rear_extremity_x_m / -axle_from_rear", b["rear_extremity_x_m"],
              -b["axle_from_rear_extremity_m"], 1e-9),
-            ("base_link.half_width_m / width / 2", b["half_width_m"], ch["width_m"] / 2, 1e-9)]
+            ("base_link.half_width_m / width / 2", b["half_width_m"], ch["width_m"] / 2, 1e-9),
+            # two distances to the casters: the swivel axis is fixed to the frame, the wheel centre trails behind it
+            ("drive.wheelbase_m / caster_swivel_x - caster_trail", dr["wheelbase_m"],
+             dr["caster_swivel_x_m"] - dr["caster_trail_m"], 1e-9)]
+        fits = [("track_m + rear_tyre_width_m is over width_m", dr["track_m"] + dr["rear_tyre_width_m"], ch["width_m"]),
+                ("the rear end is ahead of the tyre's", r - 1e-3, b["axle_from_rear_extremity_m"])]
         for side, sign in (("left", 1), ("right", -1)):
             for name, want in (("rear_wheel_", (0.0, sign * dr["track_m"] / 2, 0.0)),
                                ("caster_", (dr["wheelbase_m"], sign * dr["caster_spacing_m"] / 2,
@@ -97,29 +105,44 @@ def load(raw):
                 for axis, got, w in zip("xyz", pt[name + side], want):
                     same.append(("points.%s%s %s / drive" % (name, side, axis), got, w, 1e-3))
         for n in CAMERAS:   # the yaml gives z to the millimetre
-            same.append(("cameras.%s z + base height / height_above_ground_m" % n, cam[n]["xyz"][2] + h,
+            same.append(("cameras.%s z + base height / height_above_ground_m" % n, cam[n]["mount_xyz"][2] + h,
                          cam[n]["height_above_ground_m"], 1e-3))
         status = {k: comment_status(text, *p) for k, p in {
             "track": ("drive", "track_m"), "wheel_radius": ("drive", "rear_wheel_radius_m"),
             "wheelbase": ("drive", "wheelbase_m"), "caster_radius": ("drive", "caster_radius_m"),
-            "caster_spacing": ("drive", "caster_spacing_m"),
+            "caster_spacing": ("drive", "caster_spacing_m"), "front_end": ("base_link", "front_extremity_x_m"),
             "axle_from_rear": ("base_link", "axle_from_rear_extremity_m"),
             "length": ("chair", "length_m"), "width": ("chair", "width_m"), "height": ("chair", "height_m")}.items()}
         for k, v in cam["status"].items():
-            if v not in STATUSES:
+            if v not in (LENS if k == "lens_offset" else STATUSES):
                 raise GeometryError("cameras.status.%s: %r" % (k, v))
             status["camera_" + k] = v
-        for k in ("camera_xyz", "camera_yaw", "camera_pitch"):
+        for k in ("camera_mount_xyz", "camera_lens_offset", "camera_yaw", "camera_pitch"):
             status[k]
+        for n in CAMERAS:
+            if (cam[n]["lens_offset_xyz"] is None) != (status["camera_lens_offset"] == "unknown"):
+                raise GeometryError("cameras.%s.lens_offset_xyz contradicts cameras.status.lens_offset" % n)
     except KeyError as e:
         raise GeometryError("%s has no %s" % (SOURCE_PATH, e)) from e
     for name, a, want, tol in same:
         if abs(a - want) > tol:
             raise GeometryError("%s contradicts itself: %s: %r, %r" % (SOURCE_PATH, name, a, want))
+    for name, a, limit in fits:
+        if a > limit + 1e-9:
+            raise GeometryError("%s contradicts itself: %s: %r, %r" % (SOURCE_PATH, name, a, limit))
     return g, status
 
 
 # ---- the outputs
+
+def lens(g, n):
+    """camera n's lens centre as x, y in base_link and the height above the ground: the mount point plus the
+    offset, which counts as zero while it is unknown"""
+    c = g["cameras"][n]
+    x, y, _ = c["mount_xyz"]
+    dx, dy, dz = c["lens_offset_xyz"] or (0.0, 0.0, 0.0)
+    return round(x + dx, 6), round(y + dy, 6), round(c["height_above_ground_m"] + dz, 6)
+
 
 def render(raw):
     """yaml bytes -> {relative path: bytes}. The device commit is only in the manifest, so a new pin with the same
@@ -130,7 +153,7 @@ def render(raw):
     note = "GENERATED by chariot scripts/geometry.py, do not edit. Source: " + src
 
     def estimates(**names):   # output key(s) -> the source quantities they rest on
-        return [k for k, qs in names.items() if any(st[q] == "estimate" for q in qs)]
+        return [k for k, qs in names.items() if any(st[q] in ("estimate", "unknown") for q in qs)]
 
     def dump(doc):
         return (json.dumps(doc, indent=2) + "\n").encode()
@@ -148,20 +171,25 @@ def render(raw):
     # chair_plant.json's readers take the FIRST occurrence of a key: values stay ahead of the "estimates" list
     plant = {"track_m": dr["track_m"], "wheel_radius_m": dr["rear_wheel_radius_m"],
              "footprint": {"front_m": b["front_extremity_x_m"], "rear_m": b["axle_from_rear_extremity_m"],
-                           "half_width_m": b["half_width_m"], "height_m": ch["height_m"]},
+                           "half_width_m": b["half_width_m"], "height_m": ch["height_m"], "note": OUTLINE},
              "estimates": estimates(track_m=["track"], wheel_radius_m=["wheel_radius"],
-                                    **{"footprint.front_m": ["length", "axle_from_rear"],
+                                    **{"footprint.front_m": ["front_end"],
                                        "footprint.rear_m": ["axle_from_rear"], "footprint.half_width_m": ["width"],
                                        "footprint.height_m": ["height"]}),
              "generated": note}
-    cam_est = estimates(xyz=["camera_xyz"], yaw_deg=["camera_yaw"], pitch_deg=["camera_pitch"])
+    position = ("the mount points on the tubes' centrelines, NOT the lens centres: the lens offset is unknown and "
+                "counts as zero" if st["camera_lens_offset"] == "unknown" else "the lens centres")
+    cam_xyz = ["camera_mount_xyz", "camera_lens_offset"]
+    cam_est = estimates(xyz=cam_xyz, yaw_deg=["camera_yaw"], pitch_deg=["camera_pitch"])
     rig = {"frame": "base_footprint: x, y, angles as base_link, z above the ground",
-           "cameras": [{"name": n, "pose": {"x": cam[n]["xyz"][0], "y": cam[n]["xyz"][1],
-                                            "z": cam[n]["height_above_ground_m"], "yaw_deg": cam[n]["yaw_deg"],
+           "position": position,
+           "cameras": [{"name": n, "pose": {**dict(zip("xyz", lens(g, n))), "yaw_deg": cam[n]["yaw_deg"],
                                             "pitch_deg": cam["pitch_deg"], "roll_deg": cam["roll_deg"]}}
                        for n in CAMERAS],
            "estimates": cam_est, "generated": note}
-    sitl = {"envelope_m": {"length": ch["length_m"], "width": ch["width_m"], "height": ch["height_m"]},
+    # the reader takes the front end as length - axle_from_rear: the outline's length, not the maker's
+    sitl = {"envelope_m": {"length": round(b["front_extremity_x_m"] - b["rear_extremity_x_m"], 6),
+                           "width": ch["width_m"], "height": ch["height_m"], "note": OUTLINE},
             "base_link": {"height_above_ground_m": b["height_above_ground_m"],
                           "axle_from_rear_m": b["axle_from_rear_extremity_m"]},
             "half_width_m": b["half_width_m"],
@@ -170,15 +198,16 @@ def render(raw):
                         "front_casters": {"centres": [pt["caster_left"], pt["caster_right"]],
                                           "radius_m": dr["caster_radius_m"], "wheelbase_m": dr["wheelbase_m"]}},
             "pitch_deg": cam["pitch_deg"],
-            "cameras": [{"name": n, "x": cam[n]["xyz"][0], "y": cam[n]["xyz"][1],
-                         "above_ground_m": cam[n]["height_above_ground_m"], "yaw_deg": cam[n]["yaw_deg"]}
+            "position": position,
+            "cameras": [{"name": n, **dict(zip(("x", "y", "above_ground_m"), lens(g, n))), "yaw_deg": cam[n]["yaw_deg"]}
                         for n in CAMERAS],
             "estimates": estimates(**{
+                "envelope_m.length": ["front_end", "axle_from_rear"],
                 "base_link.height_above_ground_m": ["wheel_radius"], "base_link.axle_from_rear_m": ["axle_from_rear"],
                 "chassis.rear_wheels.centres": ["track"], "chassis.rear_wheels.track_m": ["track"],
                 "chassis.front_casters.centres": ["wheelbase", "caster_spacing"],
-                "chassis.front_casters.wheelbase_m": ["wheelbase"], "cameras.x": ["camera_xyz"],
-                "cameras.y": ["camera_xyz"], "cameras.above_ground_m": ["camera_xyz"]}),
+                "chassis.front_casters.wheelbase_m": ["wheelbase"], "cameras.x": cam_xyz,
+                "cameras.y": cam_xyz, "cameras.above_ground_m": cam_xyz}),
             "generated": note}
     return {HEADER: "\n".join(header).rstrip("\n").encode() + b"\n", PLANT: dump(plant), RIG: dump(rig),
             SITL: dump(sitl)}
@@ -190,10 +219,11 @@ def content_hash(files):
 
 
 def build(raw, commit):
-    files = render(raw)
+    files, (g, status) = render(raw), load(raw)
     manifest = {"schema_version": 1, "generator": "scripts/geometry.py",
                 "source": {"id": SOURCE_ID, "commit": commit, "path": SOURCE_PATH, "sha256": sha256(raw)},
-                "status": load(raw)[1], "outputs": {p: sha256(files[p]) for p in sorted(files)},
+                "status": status, "uncertainty_m": g["uncertainty_m"],
+                "outputs": {p: sha256(files[p]) for p in sorted(files)},
                 "content_hash": content_hash(files)}
     return {**files, "manifest.json": (json.dumps(manifest, indent=2) + "\n").encode()}
 
@@ -342,18 +372,17 @@ CONSUMERS = {
     ],
 }
 
-# Differences reported but not failed: the camera mount of the CARLA bicycle (HIL) exercise, older than geometry v3 and
+# Differences reported but not failed: the camera mount of the CARLA bicycle (HIL) exercise, older than geometry v4 and
 # relative to the bicycle's actor origin, not to the rear axle. The HIL firmware simulates the IMUs of the cameras that
 # rig_carla.json renders, so correcting one file alone would break the pair. Moving both to the chair's mount is an open
 # decision. The recorded value is pinned: any other value is drift.
 _EXERCISE = "CARLA bicycle mount, not the chair's; sim_state.c and rig_carla.json only change together"
 _HIL = "libraries/AP_HAL_Zephyr/boards/beagle/beaglebone_ai64/sim_state.c"
 _CARLA = "packages/camingest/config/rig_carla.json"
-KNOWN = {(_HIL, "%s.%s" % (n, k)): (v, _EXERCISE) for n in ("fl", "fr") for k, v in (("x", 0.6), ("pitch_deg", -17.0))}
-KNOWN.update({(_CARLA, "cameras[%s].pose.%s" % (n, k)): (v, _EXERCISE) for n in CAMERAS for k, v in
-              (("x", 0.6 if n in ("fl", "fr") else -0.9), ("pitch_deg", -17.0))})
-KNOWN.update({(_CARLA, "cameras[%s].pose.%s" % (n, k)): (v, _EXERCISE) for n, y in (("rl", 0.28), ("rr", -0.28))
-              for k, v in (("y", y), ("z", 0.75))})
+_MOUNT = {n: {"x": 0.6 if n in ("fl", "fr") else -0.9, "y": 0.28 if n in ("fl", "rl") else -0.28, "z": 0.75,
+              "pitch_deg": -17.0} for n in CAMERAS}
+KNOWN = {(_CARLA, "cameras[%s].pose.%s" % (n, k)): (v, _EXERCISE) for n in CAMERAS for k, v in _MOUNT[n].items()}
+KNOWN.update({(_HIL, "%s.%s" % (n, k)): (v, _EXERCISE) for n in ("fl", "fr") for k, v in _MOUNT[n].items()})
 
 
 def check(consumer, tree, gen):
