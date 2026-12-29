@@ -2,5 +2,6 @@
 # chariot-device has no Bazel module: its evidence is the pinned checkout (lock.py check-checkout) and
 # its own generation check (make docs wiring kicad cape cards, tree unchanged). No edge check: no graph.
 profile: device-scope
+class: product  # the design ships nothing itself, but its geometry and limits are generated into product files; the stricter side
 sources: [chariot-device]
 artifacts: []

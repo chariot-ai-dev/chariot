@@ -1,6 +1,6 @@
 # Scoped test profile: the SUMO bench and every source and tool its check fetches, checkout only (ADR-006).
-# Test-only: chariot-workbench, chariot-testing and eclipse-sumo belong in no product profile.
 # No Bazel module, so no edge check. The check itself is chariot-workbench's sumo/check.sh.
 profile: bench-scope
+class: scope  # a test bench; nothing it selects ships
 sources: [chariot-workbench, chariot-testing, chariot-intent, metis-lang, metispy, metis-agent, metis-worlds, metis-catalog]
 artifacts: [eclipse-sumo]

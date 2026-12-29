@@ -4,5 +4,6 @@
 # Not ready for a chair or a board: nothing built from these pins has run on hardware, and the build container
 # and the Zephyr tag are pinned only in inputs.lock.
 profile: firmware-scope
+class: product  # the R5F image runs on the chair
 sources: [chariot-firmware, ardupilot, zephyr, cmsis, cmsis_6, hal_ti, libmetal, open-amp]
 artifacts: []

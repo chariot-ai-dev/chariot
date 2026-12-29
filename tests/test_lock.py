@@ -57,7 +57,8 @@ class Root:
                     os.path.join(m, "schema"))
         json.dump(lockdoc, open(os.path.join(m, "sources.lock.json"), "w"))
         yaml.safe_dump(deps or DEPS, open(os.path.join(m, "dependencies.yaml"), "w"))
-        for name, p in (profiles or {}).items():
+        for name, p in (profiles or {}).items():   # class: scope unless the test says otherwise; None leaves it out
+            p = {k: v for k, v in dict({"class": "scope"}, **p).items() if v is not None}
             yaml.safe_dump(dict(p, profile=name), open(os.path.join(m, "profiles", name + ".yaml"), "w"))
         open(os.path.join(self.dir, ".bazelversion"), "w").write("9.1.1\n")
 
@@ -208,14 +209,18 @@ class BaselineAndIdsTest(Case):
     def test_baseline_blocks_unsupported_coverage(self):
         t = src("theia", role="platform", remote="https://github.com/perotheia/theia.git")
         t["init_submodules"] = True
-        a = {"id": "carla", "role": "workbench", "uri": "https://example.org/carla.tgz", "version": "0.9.15",
+        a = {"id": "sdk", "role": "component", "uri": "https://example.org/sdk.tgz", "version": "1.0",
              "digest": DIG, "fetch": "script", "license_review": "pending"}
-        d = base_lock([t], [a])
+        d = base_lock([t], [a, dict(a, id="carla", role="workbench")])
         d["status"] = "baseline"
-        e = self.errs(d, profiles={"v1": {"sources": ["theia"], "artifacts": ["carla"]}})
+        e = self.errs(d, profiles={"v1": {"class": "product", "sources": ["theia"], "artifacts": ["sdk"]},
+                                   "bench": {"sources": [], "artifacts": ["carla"]}})
         self.assertFails(e, "BLOCKED baseline: profile v1 has no reviewed resolution snapshot")
         self.assertFails(e, "BLOCKED baseline: source theia fetches submodules without a reviewed gitlinks inventory")
-        self.assertFails(e, "BLOCKED baseline: artifact carla (fetch script): no verifier implemented yet")
+        self.assertFails(e, "BLOCKED baseline: artifact sdk (fetch script): no verifier implemented yet")
+        self.assertFalse([x for x in e if "carla" in x], e)   # only a scope profile selects it
+        e = self.errs(d, profiles={"v1": {"sources": ["theia"], "artifacts": ["sdk"]}})
+        self.assertFalse([x for x in e if "no verifier" in x], e)
 
     def test_migration_status_keeps_structural_validation(self):
         t = src("theia", role="platform", remote="https://github.com/perotheia/theia.git")
@@ -945,6 +950,62 @@ class IntentPinsTest(Case):
         m = self.mf(self.lockdoc())
         open(os.path.join(self.d, self.W + "catalog.pin"), "w").write("")
         self.assertEqual(lock.check_intent_pins(m, self.d, m.sources), [])
+
+
+class ProfileClassTest(Case):
+    """Test-only sources and artefacts stay out of a product profile."""
+    TOOL = {"id": "sumo", "role": "workbench", "uri": "https://example.org/sumo.tgz", "version": "1",
+            "digest": DIG, "fetch": "bazel", "license_review": "pending", "bazel": {"repo": "sumo_tool"}}
+
+    def mf_with(self, **profiles):
+        return self.mf(base_lock([src("theia", role="platform", modules={"pero_theia": "."}),
+                                  src("chariot-vehicle", modules={"chariot_vehicle": "."}),
+                                  src("chariot-workbench", role="workbench", modules={"chariot_workbench": "."}),
+                                  src("chariot-testing", role="verification"),
+                                  src("chariot-learning", role="learning")], [self.TOOL]), profiles=profiles)
+
+    def test_v3_chair_with_test_only_entries_fails(self):
+        chair = {"sources": ["theia", "chariot-vehicle", "chariot-workbench", "chariot-testing", "chariot-learning"],
+                 "artifacts": ["sumo"]}
+        m = self.mf_with(**{"v3-chair": dict(chair, **{"class": "product"})})
+        e = lock.validate(m)
+        self.assertEqual(len(e), 4, e)
+        for what in ("source chariot-workbench, whose role workbench", "source chariot-testing, whose role verification",
+                     "source chariot-learning, whose role learning", "artifact sumo, whose role workbench"):
+            self.assertFails(e, "profile v3-chair: class product selects %s is test-only" % what)
+        with self.assertRaises(lock.LockError):
+            lock.generate(m, "v3-chair")
+        self.assertEqual(lock.validate(self.mf_with(bench=chair)), [])   # the same selection as a scope
+        clean = {"class": "product", "sources": ["theia", "chariot-vehicle"]}
+        self.assertEqual(lock.validate(self.mf_with(**{"v3-chair": clean})), [])
+
+    def test_missing_or_unknown_class_fails(self):
+        for given, said in ((None, "missing"), ("test", "test"), ("Product", "Product")):
+            m = self.mf_with(p={"class": given, "sources": ["theia"]})
+            self.assertFails(lock.validate(m), "profile p: class is %s, not one of: scope, product" % said)
+            with self.assertRaises(lock.LockError):   # nor can the other commands use it
+                lock.generate(m, "p")
+
+    def test_the_roles_do_not_depend_on_dependencies_yaml_naming_them(self):
+        d = copy.deepcopy(DEPS)
+        del d["forbid_reach"]
+        m = self.mf(base_lock([src("chariot-testing", role="verification")]), deps=d,
+                    profiles={"p": {"class": "product", "sources": ["chariot-testing"]}})
+        self.assertFails(lock.validate(m), "is test-only")
+
+    def test_product_graph_reaching_test_only_entries_fails(self):
+        both = {"sources": ["theia", "chariot-vehicle"]}
+        m = self.mf_with(chair=dict(both, **{"class": "product"}), scope=both)
+        bench = [("//system:rig", "@@chariot_workbench+//sim:x")]
+        self.assertFails(lock.check_edges(m, bench, "chair"), "module chariot_workbench is not selected by profile chair")
+        for repo in ("@sumo_tool", "@@+http_archive+sumo_tool"):
+            tool = [("@@chariot_vehicle+//:a", repo + "//:bin"), ("@@chariot_vehicle+//:b", repo + "//:bin")]
+            e = lock.check_edges(m, tool, "chair")
+            self.assertEqual(len(e), 1, e)
+            self.assertFails(e, "product profile chair reaches artifact sumo, whose role workbench is test-only")
+            self.assertEqual(lock.check_edges(m, tool, "scope"), [])
+        other = [("@@pero_theia+//:a", "@@pero_theia++http_archive+sumo_tool//:bin")]   # Theia's own repository
+        self.assertEqual(lock.check_edges(m, other, "chair"), [])
 
 
 class BenchPinsTest(Case):

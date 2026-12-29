@@ -2,6 +2,7 @@
 # Passing it gives VT-01 evidence for this scope and runs spatial's VT-02 consumer fixtures; it is not a
 # V1/V2/V3 profile.
 profile: spatial-scope
+class: product  # the spatial library is linked into the chair's software
 sources: [theia, chariot-contracts, chariot-spatial]
 artifacts: []
 # The dependency check (lock.py edges) covers the configured graph of these roots.

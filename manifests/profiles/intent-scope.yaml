@@ -1,5 +1,6 @@
 # Scoped migration profile: the behaviour rules and every source their check fetches, checkout only (ADR-006).
 # No Bazel module, so no edge check. The check itself is chariot-intent's behaviour/check.sh.
 profile: intent-scope
+class: product  # the behaviour rules and the runtime that plays them run on the chair
 sources: [chariot-intent, metis-lang, metispy, metis-agent, metis-worlds, metis-catalog]
 artifacts: []

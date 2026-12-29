@@ -30,6 +30,8 @@ import yaml
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MASTER_ID = "chariot"
 PRODUCTION_DEFAULT = ("component", "firmware", "device")
+TEST_ONLY_DEFAULT = ("workbench", "verification", "learning")
+PROFILE_CLASSES = ("scope", "product")
 # Rule kinds (as `bazel cquery --output=label_kind` names them) each allowlist `kind` admits.
 # An alias is not one: depend on the library itself, so the edge names what is used.
 ALLOW_KINDS = {"pure-library": ("cc_library",)}
@@ -148,6 +150,26 @@ def external_selection(mf, source_ids):
             if mf.sources[i]["role"] == "external" and not set(mf.sources[i].get("consumers", [])) & set(source_ids)]
 
 
+def test_only_roles(mf):
+    return set((mf.deps.get("forbid_reach") or {}).get("to_roles", TEST_ONLY_DEFAULT))
+
+
+def is_product(mf, profile):
+    return bool(profile) and mf.profiles[profile].get("class") == "product"
+
+
+def check_class(mf, name):
+    """Every profile says what it is for: a `product` profile selects nothing test-only."""
+    p = mf.profiles[name]
+    if p.get("class") not in PROFILE_CLASSES:
+        return ["class is %s, not one of: %s" % (p.get("class") or "missing", ", ".join(PROFILE_CLASSES))]
+    if p["class"] != "product":
+        return []
+    return ["class product selects %s %s, whose role %s is test-only" % (kind, i, have[i]["role"])
+            for kind, have in (("source", mf.sources), ("artifact", mf.artifacts))
+            for i in sorted(p.get(kind + "s", [])) if i in have and have[i]["role"] in test_only_roles(mf)]
+
+
 def module_providers(mf, source_ids):
     prov = defaultdict(list)
     for sid in sorted(source_ids):
@@ -174,7 +196,7 @@ class Selection:
             if missing:
                 raise LockError("profile %s: %s not in lock (closure BLOCKED)" % (profile, ", ".join(missing)))
             self.sources = sorted(p.get("sources", []))
-            bad = external_selection(mf, self.sources)
+            bad = check_class(mf, profile) + external_selection(mf, self.sources)
             if bad:
                 raise LockError("profile %s: %s" % (profile, "; ".join(bad)))
             self.artifacts = sorted(p.get("artifacts", []))
@@ -208,7 +230,7 @@ def check_profiles(mf, names=None):
                                not all(isinstance(r, str) and "//" in r for r in er)):
             errs.append("profile %s: edge_roots must be a non-empty list of label patterns" % name)
         present = [i for i in p.get("sources", []) if i in mf.sources]
-        errs += ["profile %s: %s" % (name, e) for e in external_selection(mf, present)]
+        errs += ["profile %s: %s" % (name, e) for e in check_class(mf, name) + external_selection(mf, present)]
         for mod, provs in sorted(module_providers(mf, present).items()):
             if len(provs) > 1:
                 errs.append("profile %s: module %r has %d providers: %s" % (
@@ -361,8 +383,9 @@ def baseline_blockers(mf):
     for s in mf.lock.get("sources", []):
         if s.get("init_submodules") and not s.get("gitlinks"):
             errs.append("BLOCKED baseline: source %s fetches submodules without a reviewed gitlinks inventory" % s["id"])
+    shipped = {i for name, p in mf.profiles.items() if is_product(mf, name) for i in p.get("artifacts", [])}
     for a in mf.lock.get("artifacts", []):
-        if a["fetch"] in ("script", "oci"):
+        if a["id"] in shipped and a["fetch"] in ("script", "oci"):
             errs.append("BLOCKED baseline: artifact %s (fetch %s): no verifier implemented yet" % (a["id"], a["fetch"]))
     return errs
 
@@ -862,6 +885,14 @@ def check_coverage(mf, text, roots, profile=None, repo_to_module=None, counts=No
     return errs
 
 
+def artifact_repo(label):
+    """The repository of a label when the master itself declares it, as generated for artefacts: `@name//...`,
+    canonical `@@+http_archive+name//...`. None for the main repository and for other modules' repositories."""
+    m = LABEL.match(label)
+    m = m and re.fullmatch(r"(?:\+[^+]*\+)?([^+]+)", m.group(1) or "")
+    return m and m.group(1)
+
+
 def pkg_match(pkg, target):
     t = target.strip("/")
     return pkg == t or pkg.startswith(t + "/")
@@ -877,7 +908,14 @@ def check_edges(mf, label_edges, profile=None, repo_to_module=None, kinds=None):
     implicit_roles = set((mf.deps.get("implicit") or {}).get("roles", []))
     allow = mf.deps.get("allow", [])
     sel = Selection(mf, profile)
+    test_repos = {x["bazel"]["repo"]: x for x in mf.artifacts.values()
+                  if x.get("bazel") and x["role"] in test_only_roles(mf)} if is_product(mf, profile) else {}
     for a, b in label_edges:
+        tool = test_repos.get(artifact_repo(b))
+        if tool and tool["id"] not in seen:
+            seen.add(tool["id"])
+            errs.append("edge %s -> %s: product profile %s reaches artifact %s, whose role %s is test-only" % (
+                a, b, profile, tool["id"], tool["role"]))
         fa, _ = label_owner(a, mf, repo_to_module, sel)
         fb, pb = label_owner(b, mf, repo_to_module, sel)
         bad = [x for x in (fa, fb) if x and x.startswith(UNSELECTED)]

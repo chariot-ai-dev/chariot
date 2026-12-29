@@ -1,6 +1,7 @@
 # Scoped migration profile: the contracts component and its platform only (ADR-006).
 # Passing it gives VT-01 evidence for this scope; it is not a V1/V2/V3 profile.
 profile: contracts-scope
+class: product  # every message on the chair is generated from the contracts
 sources: [theia, chariot-contracts]
 artifacts: []
 # The dependency check (lock.py edges) covers the configured graph of these roots.

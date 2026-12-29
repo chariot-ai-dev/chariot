@@ -55,12 +55,25 @@ chariot-intent's `behaviour/check.sh` fetches the Metis sources without the mast
 
 chariot-workbench's `sumo/check.sh` fetches its inputs without the master, from `sumo/sources.pin` and `sumo/sumo.txt`. A bench may stay at older commits on purpose, so a commit that differs from this lock is printed as a NOTE and passes: the bench's results are then of its own pins, not of this lock. Its pin of the master itself is always a NOTE, because a bench cannot name the commit that pins it. These fail: a line that is not a repository and a commit, a repository the profile does not select, and a SUMO other than the `eclipse-sumo` artifact, which only the bench uses.
 
+### Profile classes
+
+Every profile in `manifests/profiles/` states its `class`; a missing or unknown one fails, in `validate` and in every command that takes `--profile`.
+
+| Class | For | Rule |
+|---|---|---|
+| `product` | what runs on the chair, or is generated into what runs there | selects no source or artefact whose role is test-only: `workbench`, `verification` or `learning` (`forbid_reach.to_roles` in `dependencies.yaml`) |
+| `scope` | a test bench or tool; nothing it selects ships | no such rule |
+
+If in doubt, use `product`. The class says what a profile is for, not that it is ready: a `product` profile is no release and no approval.
+
+`edges` applies the rule to the graph too: a product graph that reaches a test-only artefact, or any lock module the profile does not select, fails. It covers only what Bazel builds. chariot-firmware and chariot-intent build outside Bazel; for them `check-inputs` requires that every pinned git input belongs to a selected source.
+
 One selection drives everything. `generate`, `check-checkout` and `edges` all use the same profile's sources and their unique module providers. An edge whose endpoint is a lock module outside the selection fails.
 
 `status: baseline` is BLOCKED, never passed, while any coverage is unproven:
 - a profile without a reviewed resolution snapshot (which must be the enforced `MODULE.bazel.lock`);
 - a source that fetches submodules without a `gitlinks` inventory;
-- any `script` or `oci` artefact, whose verifier is not implemented yet.
+- a `script` or `oci` artefact that a `product` profile selects: its verifier is not implemented yet.
 
 `geometry.py`: the chair geometry's derivatives ([config/geometry](../config/README.md)). It needs `pyyaml`.
 
