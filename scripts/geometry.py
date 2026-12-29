@@ -35,6 +35,7 @@ LIMITS = "limits/safety_limits.json"
 CAMERAS = ("fl", "fr", "rl", "rr")
 # the first word of a value's comment in the yaml says how it is known
 STATUSES = ("maker", "measured", "decision", "estimate")
+LIMIT_STATUSES = ("decision", "derived")
 WEAKEST_FIRST = ("unknown", "estimate", "maker", "measured", "decision")   # maker: nominal, not this chair
 # Quantities computed from others: never surer than the weakest of them. wheelbase also has a comment of its own.
 DERIVED = {"wheelbase": ("caster_swivel_x", "caster_trail"), "caster_z": ("caster_radius", "wheel_radius"),
@@ -88,7 +89,7 @@ def git_show(repo, rev, path):
     return r.stdout
 
 
-def comment(text, section, key):
+def comment(text, section, key, statuses=STATUSES):
     """(status word, whole comment) on `key`'s own line. The yaml records the status only there, so a missing one is an
     error: an unmarked value must not pass as a known one."""
     lines = text.splitlines()
@@ -97,10 +98,10 @@ def comment(text, section, key):
             for kk, _ in v.value:
                 if kk.value == key:
                     m = re.search(r"#\s*((\w+).*)", lines[kk.start_mark.line])
-                    if m and m.group(2) in STATUSES:
+                    if m and m.group(2) in statuses:
                         return m.group(2), m.group(1).strip()
                     raise GeometryError("%s.%s: its comment does not start with one of %s"
-                                        % (section, key, ", ".join(STATUSES)))
+                                        % (section, key, ", ".join(statuses)))
     raise GeometryError("%s.%s is missing" % (section, key))
 
 
@@ -304,7 +305,14 @@ def render(raw):
 
 LIMIT_KEYS = {"driving": ("front_m", "rear_m", "side_m"), "turn_on_the_spot": ("clear_radius_m",),
               "opening": ("min_width_m",)}
-ROUNDING = 0.005   # the limits are decided to the centimetre
+LIMIT_STATUS = {"driving": "decision", "turn_on_the_spot": "derived", "opening": "derived"}
+CENTIMETRE = 0.01   # what follows from the box is rounded up to it
+LIMIT_OF = {"front": "driving.front_m", "rear": "driving.rear_m", "side": "driving.side_m",
+            "turn": "turn_on_the_spot.clear_radius_m"}
+
+
+def rounded_up(value, exact):
+    return exact - 1e-9 <= value < exact + CENTIMETRE - 1e-9
 
 
 def load_limits(raw):
@@ -325,16 +333,24 @@ def load_limits(raw):
         exactly(section, d[section], keys)
         for k in keys:
             number_at("%s.%s" % (section, k), d[section][k], positive=True, path=LIMITS_PATH)
-            if comment(text, section, k)[0] != "decision":
-                bad("%s.%s is not marked as a decision" % (section, k))
+            if comment(text, section, k, LIMIT_STATUSES)[0] != LIMIT_STATUS[section]:
+                bad("%s.%s is not marked as: %s" % (section, k, LIMIT_STATUS[section]))
     if not isinstance(d["not_included"], list) or not all(isinstance(x, str) for x in d["not_included"]):
         bad("not_included is not a list of texts")
     return d
 
 
+def caster_reach(g, dx=0.0, dy=0.0):
+    """how far the casters reach from the middle of the axle, whatever way they point: ahead, behind (negative: they stay
+    ahead of the axle), to the side and all round. A thin wheel: its width is not measured."""
+    d = g["drive"]
+    x, y, r = d["caster_swivel_x_m"], d["caster_spacing_m"] / 2 + dy, d["caster_trail_m"] + d["caster_radius_m"]
+    return {"front": x + dx + r, "rear": r - (x - dx), "side": y + r, "turn": math.hypot(x + dx, y) + r}
+
+
 def render_limits(raw, chair_raw):
     """yaml bytes of the limits and of the chair -> {relative path: bytes}. Refuses a limit that is not outside the
-    measured outline plus its uncertainty, and limits that do not agree with each other."""
+    measured outline plus its uncertainty, a caster that leaves the box or the circle, and limits that do not agree."""
     d, (g, _, _) = load_limits(raw), load(chair_raw)
     b, u = g["base_link"], g["uncertainty_m"]
     box, radius, opening = d["driving"], d["turn_on_the_spot"]["clear_radius_m"], d["opening"]["min_width_m"]
@@ -345,26 +361,34 @@ def render_limits(raw, chair_raw):
                 "turn": radius - math.hypot(max(front, rear), side)}
 
     nominal, worst = margins(0.0, 0.0), margins(u["x"], u["y"])
-    for k, at in (("front", "driving.front_m"), ("rear", "driving.rear_m"), ("side", "driving.side_m"),
-                  ("turn", "turn_on_the_spot.clear_radius_m")):
+    for k, at in LIMIT_OF.items():
         if worst[k] <= 1e-9:
             raise GeometryError("%s: %s is not outside the outline plus its uncertainty: margin %.3f"
                                 % (LIMITS_PATH, at, worst[k]))
+    limits = {"front": box["front_m"], "rear": box["rear_m"], "side": box["side_m"], "turn": radius}
+    casters, casters_worst = ({k: limits[k] - v for k, v in caster_reach(g, *by).items()}
+                              for by in ((0.0, 0.0), (u["x"], u["y"])))
     corner = math.hypot(max(box["front_m"], box["rear_m"]), box["side_m"])
-    if abs(radius - corner) > ROUNDING:
-        raise GeometryError("%s: turn_on_the_spot.clear_radius_m %r does not agree with the box's corner at %.3f"
+    if not rounded_up(radius, corner):
+        raise GeometryError("%s: turn_on_the_spot.clear_radius_m %r is not the box's corner, %.4f, rounded up"
                             % (LIMITS_PATH, radius, corner))
-    if opening < 2 * box["side_m"] - 1e-9:
-        raise GeometryError("%s: opening.min_width_m %r is narrower than the box, 2 x %r"
+    for k, at in LIMIT_OF.items():   # the nominal reach; what the uncertainty leaves is in margin_m
+        if casters[k] <= 1e-9:
+            raise GeometryError("%s: %s: a caster reaches past it, margin %.3f" % (LIMITS_PATH, at, casters[k]))
+    if not rounded_up(opening, 2 * box["side_m"]):
+        raise GeometryError("%s: opening.min_width_m %r is not the box's width, 2 x %r"
                             % (LIMITS_PATH, opening, box["side_m"]))
     doc = {"frame": "base_link: the rear (drive) axle midpoint, x forward, y left; metres",
-           "status": "decision: %s, %s; not measured" % (d["decided"]["by"], d["decided"]["date"]),
+           "status": "decision: %s, %s (driving); clear_radius_m and min_width_m follow from it; not measured"
+                     % (d["decided"]["by"], d["decided"]["date"]),
            **{k: d[k] for k in LIMIT_KEYS},
            "use": "driving is a box fixed to the chair: sweep it along the whole motion, not only its start and end. "
-                  "clear_radius_m is the same limit for a full turn on the spot, the box's front corner (%.4f) to the "
+                  "clear_radius_m is for a full turn on the spot: the box's front corner (%.4f), rounded up to the "
                   "centimetre. Refuse an opening narrower than min_width_m." % corner,
            "margin_m": {"over_outline": {k: round(v, 3) for k, v in nominal.items()},
-                        "over_outline_and_uncertainty": {k: round(v, 3) for k, v in worst.items()}},
+                        "over_outline_and_uncertainty": {k: round(v, 3) for k, v in worst.items()},
+                        "over_casters": {k: round(v, 3) for k, v in casters.items()},
+                        "over_casters_and_uncertainty": {k: round(v, 3) for k, v in casters_worst.items()}},
            "not_included": d["not_included"],
            "generated": "GENERATED by chariot scripts/geometry.py, do not edit. Source: chariot-device %s, %s; margins "
                         "against %s, %s" % (LIMITS_PATH, sha256(raw), SOURCE_PATH, sha256(chair_raw))}

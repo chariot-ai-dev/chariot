@@ -4,6 +4,7 @@ repository holding the fork's commit) adds the check of the real SIM_ChairPlant.
 import contextlib
 import io
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -57,11 +58,11 @@ decided: {by: owner, date: "2026-12-29"}
 driving:
   front_m: 0.95             # decision
   rear_m: 0.25              # decision
-  side_m: 0.40              # decision
+  side_m: 0.45              # decision
 turn_on_the_spot:
-  clear_radius_m: 1.03      # decision
+  clear_radius_m: 1.06      # derived
 opening:
-  min_width_m: 0.80         # decision
+  min_width_m: 0.90         # derived
 not_included:
   - bags
   - the stopping distance
@@ -311,12 +312,12 @@ class Limits(Case):
 
     def test_values_status_and_margins(self):
         d = self.limits()
-        self.assertEqual(d["driving"], {"front_m": 0.95, "rear_m": 0.25, "side_m": 0.4})
-        self.assertEqual((d["turn_on_the_spot"], d["opening"]), ({"clear_radius_m": 1.03}, {"min_width_m": 0.8}))
-        self.assertEqual(d["status"], "decision: owner, 2026-12-29; not measured")
-        self.assertEqual(d["margin_m"]["over_outline"], {"front": 0.102, "rear": 0.091, "side": 0.08, "turn": 0.124})
+        self.assertEqual(d["driving"], {"front_m": 0.95, "rear_m": 0.25, "side_m": 0.45})
+        self.assertEqual((d["turn_on_the_spot"], d["opening"]), ({"clear_radius_m": 1.06}, {"min_width_m": 0.9}))
+        self.assertEqual(d["status"], "decision: owner, 2026-12-29 (driving); clear_radius_m and min_width_m follow from it; not measured")
+        self.assertEqual(d["margin_m"]["over_outline"], {"front": 0.102, "rear": 0.091, "side": 0.13, "turn": 0.154})
         self.assertEqual(d["margin_m"]["over_outline_and_uncertainty"],
-                         {"front": 0.082, "rear": 0.071, "side": 0.07, "turn": 0.101})
+                         {"front": 0.082, "rear": 0.071, "side": 0.12, "turn": 0.131})
         self.assertEqual(d["not_included"], ["bags", "the stopping distance"])
         self.assertIn("sweep", d["use"])
 
@@ -332,26 +333,51 @@ class Limits(Case):
         for new in ("0.84", "0.86", "0.868"):
             self.refused("driving.front_m", ("front_m: 0.95", "front_m: " + new))
         self.refused("driving.rear_m", ("rear_m: 0.25", "rear_m: 0.17"))
-        self.refused("driving.side_m", ("side_m: 0.40", "side_m: 0.325"))
-        self.refused("turn_on_the_spot.clear_radius_m", ("clear_radius_m: 1.03", "clear_radius_m: 0.92"))
+        self.refused("driving.side_m", ("side_m: 0.45", "side_m: 0.325"))
+        self.refused("turn_on_the_spot.clear_radius_m", ("clear_radius_m: 1.06", "clear_radius_m: 0.92"))
 
     def test_a_chair_that_outgrows_a_limit_is_refused(self):
-        wide = YAML.replace("width_m: 0.640", "width_m: 0.800").replace("half_width_m: 0.320", "half_width_m: 0.400")
+        wide = YAML.replace("width_m: 0.640", "width_m: 0.900").replace("half_width_m: 0.320", "half_width_m: 0.450")
         self.refused("driving.side_m", chair=wide)
         vague = YAML.replace("{x: 0.02,", "{x: 0.10,")
         self.refused("driving.rear_m", chair=vague)
 
-    def test_circle_and_box_must_agree(self):
-        for new in ("1.02", "1.04"):
-            self.refused("clear_radius_m.*corner", ("clear_radius_m: 1.03", "clear_radius_m: " + new))
-        self.refused("clear_radius_m.*corner", ("side_m: 0.40", "side_m: 0.42"), ("0.80", "0.84"))
+    def test_the_circle_is_the_boxs_corner_rounded_up(self):
+        # the corner is at 1.0512: a smaller circle would cut it off, 1.05 too
+        for new in ("1.03", "1.05", "1.07"):
+            self.refused("clear_radius_m.*corner", ("clear_radius_m: 1.06", "clear_radius_m: " + new))
+        self.refused("clear_radius_m.*corner", ("side_m: 0.45", "side_m: 0.48"), ("0.90", "0.96"))
 
-    def test_an_opening_must_let_the_box_through(self):
-        self.refused("min_width_m", ("min_width_m: 0.80", "min_width_m: 0.79"))
+    def test_an_opening_is_as_wide_as_the_box(self):
+        for new in ("0.80", "0.89", "0.92"):
+            self.refused("min_width_m", ("min_width_m: 0.90", "min_width_m: " + new))
+
+    def test_no_caster_leaves_the_box_or_the_circle(self):
+        # across, a wheel reaches 0.280 + 0.060 + 0.1016 = 0.4416 to the side
+        self.refused("driving.side_m.*caster", ("side_m: 0.45", "side_m: 0.44"), ("1.06", "1.05"), ("0.90", "0.88"))
+        self.refused("driving.side_m.*caster", ("side_m: 0.45", "side_m: 0.40"), ("1.06", "1.04"), ("0.90", "0.80"))
+        m = self.limits()["margin_m"]
+        self.assertEqual(m["over_casters"], {"front": 0.158, "rear": 0.718, "side": 0.008, "turn": 0.209})
+        # the nominal reach fits; the stated uncertainty is larger than what is left, and the file says so
+        self.assertEqual(m["over_casters_and_uncertainty"], {"front": 0.138, "rear": 0.698, "side": -0.002, "turn": 0.187})
+
+    def test_the_casters_reach_is_right_at_every_swivel_angle(self):
+        g = G.load(YAML.encode())[0]
+        reach = G.caster_reach(g)
+        d, most = g["drive"], [-9.0] * 4
+        for i in range(3600):
+            t = math.radians(i / 10)
+            for a in (d["caster_trail_m"] + d["caster_radius_m"], d["caster_trail_m"] - d["caster_radius_m"]):
+                x, y = d["caster_swivel_x_m"] - a * math.cos(t), d["caster_spacing_m"] / 2 - a * math.sin(t)
+                most = [max(p) for p in zip(most, (x, -x, abs(y), math.hypot(x, y)))]
+        for k, v in zip(("front", "rear", "side", "turn"), most):
+            self.assertAlmostEqual(reach[k], v, 5)
 
     def test_only_a_marked_decision_counts(self):
         self.refused("driving.front_m", ("0.95             # decision", "0.95             # estimate"))
         self.refused("driving.front_m", ("0.95             # decision", "0.95"))
+        self.refused("clear_radius_m", ("1.06      # derived", "1.06      # decision"))
+        self.refused("driving.side_m", ("0.45              # decision", "0.45              # derived"))
         self.refused("decided", ('{by: owner, date: "2026-12-29"}', "{by: owner}"))
 
     def test_the_file_is_read_strictly(self):

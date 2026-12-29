@@ -23,10 +23,13 @@ How well a value is known comes from its comment in the device's yaml. A file th
 - **`footprint` and `envelope_m` are the chair's outline, without a margin.** Casters turned across, the joystick and
   the cameras can stick out of it (chariot-device `geometry/CHAIR-GEOMETRY.md`, section 4). They are no safety limits.
 
-**`limits/safety_limits.json` holds the safety limits.** They are the owner's decision, not measured, and come from a source of
-their own, `geometry/safety-limits.yaml`. Sweep the box along the whole motion; for a full turn on the spot the clear circle
-is the same limit. The file lists what the limits do not include. `generate` refuses a limit that is not outside the
-outline plus its uncertainty, a circle that is not the box's corner to the centimetre, and an opening narrower than the box.
+**`limits/safety_limits.json` holds the safety limits.** They are not measured and come from a source of their own,
+`geometry/safety-limits.yaml`: the owner decided the driving box, the clear circle and the narrowest opening follow from it.
+Sweep the box along the whole motion; the circle is for a full turn on the spot. The file lists what the limits do not
+include. `generate` refuses a limit that is not outside the outline plus its uncertainty, a box or circle that a caster
+leaves at some swivel angle, a circle that is not the box's corner rounded up to the centimetre, and an opening that is
+not the box's width. The casters are checked with their nominal reach: `margin_m` shows that the side has less left than the
+stated uncertainty.
 
 `wheelbase_m` is the rear axle to the caster wheel centres driving forward, not to the swivel axes.
 
