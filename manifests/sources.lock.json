@@ -22,13 +22,13 @@
     {
       "id": "chariot-contracts",
       "remote": "https://github.com/chariot-ai-dev/chariot-contracts.git",
-      "sha": "ca8e8bd117322c8ade4c3a0632878dd786086aea",
+      "sha": "cc917643ec7008ef67f54dd847a941cdb05a1db2",
       "role": "component",
       "modules": {
         "chariot_contracts": "."
       },
       "license_review": "pending",
-      "notes": "contracts main ca8e8bd (P10 SprObject fields from spr perception-ext, 2026-12-29)"
+      "notes": "contracts main cc91764 (system.mavlink: the MAVLink connector's messages from chariot_ws 7a03231, 2026-12-29; before it ca8e8bd)"
     },
     {
       "id": "chariot-spatial",

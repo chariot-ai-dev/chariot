@@ -5,7 +5,7 @@
 git_override(
     module_name = "chariot_contracts",
     remote = "https://github.com/chariot-ai-dev/chariot-contracts.git",
-    commit = "ca8e8bd117322c8ade4c3a0632878dd786086aea",
+    commit = "cc917643ec7008ef67f54dd847a941cdb05a1db2",
 )
 
 # source chariot-spatial (component)
