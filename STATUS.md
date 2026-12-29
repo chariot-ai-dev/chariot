@@ -22,12 +22,31 @@
 | Earlier board runs (prototype, November) | An older `hil` image booted, armed and drove its simulated chair. Exchange of simulated sensor data with Linux failed; the corrected tools were never tried |
 | Never tested on the board | Real motor outputs, brakes, joystick, radio, IMU, GPS |
 
+## Release v0.1.0-sim, before the board test
+
+The first release is for simulation in software only. Every subsystem is released with it, each at a fixed commit. **The visual model is not fitted
+yet:** the camera part comes with an empty place for it, and drawn scenes stand in for what it would see. The board test then uses exactly this release.
+
+| Subsystem | Repository | Missing for the release |
+|---|---|---|
+| Messages, link to the controller | chariot-contracts, chariot-vehicle | time stamps for the new receiver, review |
+| Controller: joystick, radio, brakes | chariot-firmware, `perotheia/ardupilot` | brake fix, arming switch, review |
+| Rules | chariot-intent | faults of the road rule; no connection to the planner yet |
+| Terrain map, objects | chariot-spatial | repair after the review; final test of the objects |
+| Motion planner | chariot-motion | move from the prototype, stopping distance |
+| Cameras | chariot-perception | move from the prototype, stand-in for the model |
+| Display | chariot-hmi | move from the prototype |
+| Simulated chair and street | chariot-workbench, chariot-testing | the chair model; the street part exists |
+| Hardware design, geometry | chariot-device | nothing |
+| Visual model, training | chariot-learning | not part of this release |
+| Lock, manifest, release note | chariot | profile, checker, one command to run it |
+
 ## Order of the next steps
 
-1. Publish the receiver fix after its full tests and review.
-2. Receiver, corrected link and measured geometry together in the PC simulator.
-3. `hil` image on the board, motor power disconnected: start, loop time, the real link between Linux and the controller, a stop when Linux dies, stamps after a restart of the controller. It has no motor code, so it does not test the brake and stop rules.
-4. Image with all guards on, wheels off the ground: brakes, directions, stop times, joystick, radio.
-5. Measurements on the chair, without a person first: braking distance, true speed, outline with the casters across.
+1. The subsystems above, each reviewed, then the release v0.1.0-sim with its note and test results.
+2. `hil` image of this release on the board, motor power disconnected: start, loop time, the real link between Linux and the controller, a stop when
+   Linux dies, stamps after a restart of the controller. It has no motor code, so it does not test the brake and stop rules.
+3. Image with all guards on, wheels off the ground: brakes, directions, stop times, joystick, radio.
+4. Measurements on the chair, without a person first: braking distance, true speed, outline with the casters across.
 
-Steps 3 and 4 each need the owner's go.
+Steps 2 and 3 each need the owner's go.
