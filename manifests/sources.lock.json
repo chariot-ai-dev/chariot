@@ -33,13 +33,13 @@
     {
       "id": "chariot-spatial",
       "remote": "https://github.com/chariot-ai-dev/chariot-spatial.git",
-      "sha": "23213e0aa6d5f16c124d1effe46c38fb7fde2a19",
+      "sha": "683ae6268cae371460c3b02baff3a8db65b3cfba",
       "role": "component",
       "modules": {
         "chariot_spatial": "."
       },
       "license_review": "pending",
-      "notes": "spatial main 23213e0 (P10 tests T8/T9 and SPR-EXTENSIONS \u00a76 from spr perception-ext, 2026-12-29)"
+      "notes": "spatial main 683ae62 (Apache-2.0 licence and migration record on top of 23213e0: P10 tests T8/T9 and SPR-EXTENSIONS \u00a76 from spr perception-ext, 2026-12-29)"
     },
     {
       "id": "chariot-device",
@@ -52,7 +52,7 @@
     {
       "id": "chariot-firmware",
       "remote": "https://github.com/chariot-ai-dev/chariot-firmware.git",
-      "sha": "c44585ffcbb8e9778431b1724837c1dd4f006636",
+      "sha": "f5b72877bcacde854c2cc77fb5dc98ccad8454e8",
       "role": "firmware",
       "license_review": "pending",
       "notes": "reproducible R5F build (build/), two overlays, force-joystick firmware; no Bazel module. The HIL variant reproduces the prototype image byte for byte; nothing built from here has run on a board. build/inputs.lock must equal the external sources below (lock.py check-inputs); it alone pins the build container and the Zephyr tag"
