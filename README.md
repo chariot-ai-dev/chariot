@@ -8,7 +8,7 @@ Chariot master: integration, source lock, system compositions, profiles, deploy.
 | Governing docs | [CH-ARC-002-platform-and-repositories](https://github.com/chariot-ai-dev/chariot-docs/blob/main/architecture/CH-ARC-002-platform-and-repositories.md), [CH-DEP-001-deployment-topology](https://github.com/chariot-ai-dev/chariot-docs/blob/main/deployment/CH-DEP-001-deployment-topology.md), [CH-IF-001-interface-baseline](https://github.com/chariot-ai-dev/chariot-docs/blob/main/interfaces/CH-IF-001-interface-baseline.md) |
 | Layout decision | [ADR-005](https://github.com/chariot-ai-dev/chariot-docs/blob/main/adr/ADR-005-repository-layout-and-locks.md), [CH-ARC-002](https://github.com/chariot-ai-dev/chariot-docs/blob/main/architecture/CH-ARC-002-platform-and-repositories.md) |
 | Prototype provenance | chariot_ws manifest/system/tools; Accept5Rig, WcRig, WcGridRig compositions |
-| Status | Skeleton. No code migrated yet; each move is its own PR with a [migration record](https://github.com/chariot-ai-dev/chariot-docs/blob/main/migration/README.md). |
+| Status | Pre-release [v0.1.0-sim](releases/v0.1.0-sim.md): the prototype is moved here and can be tested in the simulator. Current state: [STATUS.md](STATUS.md) |
 
 ## Layout
 

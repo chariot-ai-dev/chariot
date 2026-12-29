@@ -240,10 +240,10 @@
     {
       "id": "chariot-intent",
       "remote": "https://github.com/chariot-ai-dev/chariot-intent.git",
-      "sha": "7265c16c0e441fc69360445d5d0ae63c8dfb5bd5",
+      "sha": "955e4c6dbce95cf894e16d25ae9ebdfcc2907495",
       "role": "component",
       "license_review": "pending",
-      "notes": "main 7265c16, set for a release"
+      "notes": "main 955e4c6, set for a release"
     },
     {
       "id": "metis-lang",
