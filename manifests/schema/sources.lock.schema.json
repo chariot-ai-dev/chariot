@@ -57,6 +57,14 @@
         "governance"
       ]
     },
+    "remote": {
+      "type": "string",
+      "pattern": "^(https://[^/@\\s?#]+/[^\\s?#]+|file:///[^\\s?#]+)$"
+    },
+    "sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
     "license_review": {
       "enum": [
         "pending",
@@ -86,15 +94,28 @@
           "$ref": "#/$defs/id"
         },
         "remote": {
-          "type": "string",
-          "pattern": "^(https://[^/@\\s?#]+/[^\\s?#]+|file:///[^\\s?#]+)$"
+          "$ref": "#/$defs/remote"
         },
         "sha": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{40}$"
+          "$ref": "#/$defs/sha"
         },
         "role": {
-          "$ref": "#/$defs/role"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/role"
+            },
+            {
+              "const": "external"
+            }
+          ]
+        },
+        "consumers": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
         },
         "modules": {
           "type": "object",
@@ -120,8 +141,69 @@
             "$ref": "#/$defs/relpath"
           },
           "additionalProperties": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{40}$"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/sha"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sha",
+                  "remote"
+                ],
+                "properties": {
+                  "sha": {
+                    "$ref": "#/$defs/sha"
+                  },
+                  "remote": {
+                    "$ref": "#/$defs/remote"
+                  },
+                  "absent": {
+                    "description": "Why this submodule must not be checked out",
+                    "type": "string",
+                    "pattern": "\\S"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "if": {
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "const": "external"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "consumers"
+        ],
+        "properties": {
+          "gitlinks": {
+            "additionalProperties": {
+              "type": "object"
+            }
+          }
+        },
+        "dependentRequired": {
+          "init_submodules": [
+            "gitlinks"
+          ]
+        }
+      },
+      "else": {
+        "properties": {
+          "consumers": false,
+          "gitlinks": {
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       }

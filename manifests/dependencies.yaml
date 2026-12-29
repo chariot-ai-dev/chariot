@@ -4,6 +4,7 @@
 # A target is a package prefix in the `to` repository: `spr` matches //spr and //spr/... .
 # `kind` limits what the edge may point at: `pure-library` admits only a cc_library, by the rule kind
 # Bazel reports. A binary, test, genrule, file or alias under the prefix fails (lock.py ALLOW_KINDS).
+# External sources (role `external`) are never listed here: their `consumers` are in sources.lock.json.
 # Separately: the repository graph must be acyclic, and no `from_roles` source may reach a
 # `to_roles` source through any path. The master (`chariot`) composes and is not listed.
 version: 1

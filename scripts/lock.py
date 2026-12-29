@@ -118,6 +118,33 @@ def canonical_remote(remote):
     return "%s://%s%s" % (u.scheme.lower(), u.netloc.lower(), path.lower() if u.netloc else path)
 
 
+def check_external(mf):
+    """An external source (a third-party fork the project pins but does not own) names its
+    consumers in the lock, and dependencies.yaml cannot widen them."""
+    errs = []
+    implicit = mf.deps.get("implicit") or {}
+    if "external" in implicit.get("roles", []):
+        errs.append("dependencies.yaml: role external cannot be implicit")
+    for sid, s in sorted(mf.sources.items()):
+        if s["role"] != "external":
+            continue
+        if "/chariot-ai-dev/" in canonical_remote(s["remote"]) + "/":
+            errs.append("source %s: a chariot-ai-dev repository is not external" % sid)
+        for c in s.get("consumers", []):
+            if mf.role_of(c) in ("external", "platform", "integration"):
+                errs.append("source %s: consumer %s has role %s" % (sid, c, mf.role_of(c)))
+        if sid in implicit.get("ids", []) or any(a.get("to") == sid for a in mf.deps.get("allow", [])):
+            errs.append("dependencies.yaml: %s is external: only the lock names its consumers" % sid)
+    return errs
+
+
+def external_selection(mf, source_ids):
+    """Each selected external source needs one of its consumers in the same selection."""
+    return ["external source %s selected without a consumer (%s)" % (i, ", ".join(mf.sources[i].get("consumers", [])))
+            for i in sorted(source_ids)
+            if mf.sources[i]["role"] == "external" and not set(mf.sources[i].get("consumers", [])) & set(source_ids)]
+
+
 def module_providers(mf, source_ids):
     prov = defaultdict(list)
     for sid in sorted(source_ids):
@@ -144,6 +171,9 @@ class Selection:
             if missing:
                 raise LockError("profile %s: %s not in lock (closure BLOCKED)" % (profile, ", ".join(missing)))
             self.sources = sorted(p.get("sources", []))
+            bad = external_selection(mf, self.sources)
+            if bad:
+                raise LockError("profile %s: %s" % (profile, "; ".join(bad)))
             self.artifacts = sorted(p.get("artifacts", []))
         provs = module_providers(mf, self.sources)
         dup = {m: v for m, v in provs.items() if len(v) > 1}
@@ -175,6 +205,7 @@ def check_profiles(mf, names=None):
                                not all(isinstance(r, str) and "//" in r for r in er)):
             errs.append("profile %s: edge_roots must be a non-empty list of label patterns" % name)
         present = [i for i in p.get("sources", []) if i in mf.sources]
+        errs += ["profile %s: %s" % (name, e) for e in external_selection(mf, present)]
         for mod, provs in sorted(module_providers(mf, present).items()):
             if len(provs) > 1:
                 errs.append("profile %s: module %r has %d providers: %s" % (
@@ -338,6 +369,7 @@ def validate(mf, profiles=None, online=False):
     if errs:
         return errs  # later checks assume a well-formed document
     errs += check_ids(mf.lock)
+    errs += check_external(mf)
     errs += check_profiles(mf, profiles)
     errs += check_allowlist(mf)
     errs += check_snapshots(mf)
@@ -368,6 +400,9 @@ def generate(mf, profile=None):
     for mod in sorted(sel.module):
         sid, rootp = sel.module[mod]
         s = mf.sources[sid]
+        if s["role"] == "external" and s.get("init_submodules"):
+            raise LockError("external source %s: a Bazel module with submodules is not supported "
+                            "(git_override cannot follow the gitlinks inventory)" % sid)
         args = ["module_name = %s" % _q(mod), "remote = %s" % _q(s["remote"]), "commit = %s" % _q(s["sha"])]
         if rootp not in (".", ""):
             args.append("strip_prefix = %s" % _q(rootp.rstrip("/")))
@@ -398,6 +433,79 @@ def generate(mf, profile=None):
 BAZEL_DEP = re.compile(r'bazel_dep\(\s*name\s*=\s*"([^"]+)"')
 
 
+def _redact(url):
+    """A URL without userinfo: a checkout's configured remote may carry a token."""
+    return re.sub(r"//[^/@]*@", "//", url)
+
+
+def _submodule_url(url, parent):
+    """git's rule for a relative .gitmodules URL: relative to the parent repository's remote."""
+    if not url.startswith(("./", "../")):
+        return url
+    base = parent.rstrip("/")
+    while url.startswith(("./", "../")):
+        if url.startswith("../"):
+            base = base.rpartition("/")[0]
+        url = url.partition("/")[2]
+    return base + "/" + url
+
+
+def submodule_inventory(d, remote, absent=(), prefix=""):
+    """Every submodule of the checkout `d` of `remote`, recursively, as {path: {sha, remote}}, plus errors.
+    Read from the gitlinks and .gitmodules of each HEAD commit; each nested checkout must match
+    them: its HEAD, the remote it was fetched from (as configured, before any insteadOf), clean.
+    The paths in `absent` must not be checked out; every other one must be."""
+    inv, errs = {}, []
+    git = lambda c, *a: subprocess.run(["git", "-C", c] + list(a), capture_output=True, text=True)
+    conf = defaultdict(dict)
+    for e in git(d, "config", "--blob", "HEAD:.gitmodules", "-z", "--list").stdout.split("\0"):
+        key, _, value = e.partition("\n")
+        if key.startswith("submodule."):
+            name, _, var = key[len("submodule."):].rpartition(".")
+            conf[name][var] = value
+    urls = {c["path"]: c.get("url", "") for c in conf.values() if "path" in c}
+    tree = git(d, "ls-tree", "-r", "-z", "HEAD")
+    if tree.returncode:
+        return inv, ["submodules of %s cannot be read: %s" % (prefix or "the checkout", tree.stderr.strip()[:200])]
+    for e in tree.stdout.split("\0"):
+        meta, _, rel = e.partition("\t")
+        if not meta.startswith("160000 "):
+            continue
+        path, sub, sha, url = prefix + rel, os.path.join(d, rel), meta.split()[2], _submodule_url(urls.get(rel, ""), remote)
+        inv[path] = {"sha": sha, "remote": url}
+        if path in absent:
+            if os.path.isdir(sub) and os.listdir(sub):
+                errs.append("submodule %s is checked out, inventory says it is deliberately absent" % path)
+            continue
+        if not os.path.exists(os.path.join(sub, ".git")):    # else git would answer for the parent
+            errs.append("submodule %s is not checked out" % path)
+            continue
+        head = git(sub, "rev-parse", "HEAD").stdout.strip()
+        if head != sha:
+            errs.append("submodule %s: HEAD %s != gitlink %s" % (path, head or "?", sha))
+        origin = git(sub, "config", "--get", "remote.origin.url").stdout.strip()
+        if origin != url:
+            errs.append("submodule %s: fetched from %s, .gitmodules says %s" % (
+                path, _redact(origin) or "no remote", _redact(url) or "nothing"))
+        st = git(sub, "status", "--porcelain", "--ignore-submodules=none")
+        if st.returncode or st.stdout.strip():
+            errs.append("submodule %s: working tree is dirty" % path)
+        deeper, more = submodule_inventory(sub, url, absent, path + "/")
+        inv.update(deeper)
+        errs += more
+    return inv, errs
+
+
+def check_external_submodules(d, remote, want):
+    have, errs = submodule_inventory(d, remote, {p for p, w in want.items() if "absent" in w})
+    for path in sorted(set(want) | set(have)):
+        for k in ("sha", "remote"):
+            h, w = have.get(path, {}).get(k, "absent"), want.get(path, {}).get(k, "absent")
+            if h != w:
+                errs.append("submodule %s %s is %s, inventory says %s" % (path, k, _redact(h) or "missing", w))
+    return errs
+
+
 def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=None):
     """workspace/<id> must be a clean checkout of the pinned commit, for every selected source."""
     errs = []
@@ -422,13 +530,17 @@ def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=
             errs.append("checkout %s: HEAD %s != locked %s" % (sid, head or "?", s["sha"]))
         if git("status", "--porcelain", "--ignore-submodules=none").stdout.strip():
             errs.append("checkout %s: working tree is dirty" % sid)
-        sub = git("submodule", "status", "--recursive").stdout.splitlines()
+        if s["role"] == "external":
+            errs += ["checkout %s: %s" % (sid, e) for e in check_external_submodules(d, s["remote"], s.get("gitlinks", {}))]
+            sub = []
+        else:
+            sub = git("submodule", "status", "--recursive").stdout.splitlines()
         if s["role"] != "platform" and sub:
             errs.append("checkout %s: chariot repositories carry no submodules (ADR-006)" % sid)
         for line in sub:
             if line[:1] in "-+U":
                 errs.append("checkout %s: submodule not at its gitlink: %s" % (sid, line.strip()))
-        if s.get("gitlinks") is not None:
+        if s["role"] != "external" and s.get("gitlinks") is not None:
             have = {}
             for line in sub:
                 parts = line[1:].split()
@@ -439,6 +551,7 @@ def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=
                 if want.get(path) != have.get(path):
                     errs.append("checkout %s: submodule %s at %s, inventory says %s" % (
                         sid, path, have.get(path, "absent"), want.get(path, "absent")))
+        third_party = s["role"] in ("platform", "external")
         for mod, rootp in sorted((s.get("modules") or {}).items()):
             mroot = os.path.join(d, rootp)
             mfile = os.path.join(mroot, "MODULE.bazel")
@@ -448,16 +561,16 @@ def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=
             text = open(mfile).read()
             if not re.search(r'module\(\s*name\s*=\s*"%s"' % re.escape(mod), text):
                 errs.append("checkout %s: %s/MODULE.bazel does not declare module %r" % (sid, rootp, mod))
-            if "local_path_override" in text and s["role"] != "platform":
+            if "local_path_override" in text and not third_party:
                 errs.append("checkout %s: %s/MODULE.bazel has a tracked local_path_override" % (sid, rootp))
             bv = os.path.join(mroot, ".bazelversion")
             if want_bv and os.path.exists(bv) and open(bv).read().strip() != want_bv:
                 msg = "%s/.bazelversion %s != master %s" % (rootp, open(bv).read().strip(), want_bv)
-                if s["role"] == "platform":
-                    # An external platform is built as a dependency by the master's Bazel; its own
+                if third_party:
+                    # A platform or external source is built as a dependency by the master's Bazel; its own
                     # .bazelversion does not apply. Recorded, not failed (ADR-006 policy).
                     if notes is not None:
-                        notes.append("checkout %s: %s (platform: not used, master's Bazel builds it)" % (sid, msg))
+                        notes.append("checkout %s: %s (%s: not used, master's Bazel builds it)" % (sid, msg, s["role"]))
                 else:
                     errs.append("checkout %s: %s" % (sid, msg))
             if s["role"] == "platform":
@@ -466,6 +579,10 @@ def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=
                 to = mod_owner.get(dep)
                 if to is None or to == sid:
                     continue  # registry module or same repository
+                if mf.role_of(to) == "external":
+                    if sid not in mf.sources[to].get("consumers", []):
+                        errs.append("checkout %s: bazel_dep %r: not a consumer of external %s" % (sid, dep, to))
+                    continue
                 if to in implicit_ids or mf.role_of(to) in implicit_roles or (sid, to) in allowed:
                     continue
                 errs.append("checkout %s: bazel_dep %r (%s) not in dependencies.yaml" % (sid, dep, to))
@@ -594,7 +711,7 @@ def pkg_match(pkg, target):
 def check_edges(mf, label_edges, profile=None, repo_to_module=None, kinds=None):
     """ADR-006: every actual DIRECT cross-repository edge must be allowlisted at target level, and
     its target must be of a rule kind the entry admits (kinds: label -> kind, see parse_kinds; an
-    unknown kind fails);
+    unknown kind fails). An edge into an external source is only for its consumers, not the master;
     cycle and forbidden reachability are checked separately on the repository graph."""
     errs, repo_graph, seen = [], defaultdict(set), set()
     implicit_ids = set((mf.deps.get("implicit") or {}).get("ids", []))
@@ -616,6 +733,11 @@ def check_edges(mf, label_edges, profile=None, repo_to_module=None, kinds=None):
         if fa is None or fb is None or fa == fb:
             continue
         repo_graph[fa].add(fb)
+        if mf.role_of(fb) == "external":
+            if fa not in mf.sources[fb].get("consumers", []) and (fa, fb) not in seen:
+                seen.add((fa, fb))
+                errs.append("direct edge %s -> %s: %s is not a consumer of external %s" % (a, b, fa, fb))
+            continue
         if fa == MASTER_ID:
             continue  # the master composes
         if fb in implicit_ids or mf.role_of(fb) in implicit_roles:

@@ -6,13 +6,29 @@
 |---|---|
 | `lock.py validate [--online] [--profile P]` | schema, unique ids, credential-free remotes, profile closure, one provider per module per profile, allowlist DAG; `--online`: each SHA exists and is on a branch or tag of its remote |
 | `lock.py generate [--check] [--profile P] [--out F]` | writes `lock.MODULE.bazel` for one selection (one `git_override` per selected module, one `http_archive`/`http_file` per selected Bazel artefact), deterministic. Without `--profile`, the whole lock must have one provider per module. `--check` fails if stale. |
-| `lock.py check-checkout --workspace DIR [--profile P]` | `DIR/<id>` at the locked commit, clean, no submodules in chariot repos, matching `.bazelversion` (components; a platform's own is recorded as a note), submodules equal to the `gitlinks` inventory, declared `bazel_dep`s allowlisted, no tracked `local_path_override` |
-| `lock.py edges --profile P [--scope ROOT] [--query FILE]` | the **configured** graph (`bazel cquery deps(<roots>)`) of the profile's `edge_roots`, or of `--scope`. It FAILS when the graph is empty, misses a root, or reaches no node of a selected source, and prints the node, edge and cross-source counts. Every direct cross-repo edge must be allowlisted at target level; it also checks repository cycles and forbidden reach (production to workbench, testing or learning). With no roots it is BLOCKED: an unscoped `//...` of the master checks nothing |
+| `lock.py check-checkout --workspace DIR [--profile P]` | `DIR/<id>` at the locked commit, clean, no submodules in chariot repos, matching `.bazelversion` (components; a platform's own is recorded as a note), submodules equal to the `gitlinks` inventory (for an external source, each nested commit and remote, recursively), declared `bazel_dep`s allowlisted, no tracked `local_path_override` |
+| `lock.py edges --profile P [--scope ROOT] [--query FILE [--kinds FILE]]` | the **configured** graph (`bazel cquery deps(<roots>)`) of the profile's `edge_roots`, or of `--scope`. It FAILS when the graph is empty, misses a root, or reaches no node of a selected source, and prints the node, edge and cross-source counts. Every direct cross-repo edge must be allowlisted at target level, and its target must be of the entry's kind (`pure-library`: a `cc_library`); a saved graph (`--query`) needs its `--output=label_kind` text (`--kinds`) for that; it also checks repository cycles and forbidden reach (production to workbench, testing or learning). With no roots it is BLOCKED: an unscoped `//...` of the master checks nothing |
 | `lock.py dev-flags --dev ID=PATH` | `--override_module` lines for an untracked `.bazelrc.user`; developer builds are never evidence |
 
 Baseline builds use `--lockfile_mode=error` (`.bazelrc`), so the tracked `MODULE.bazel.lock` pins registry content and drift fails on a cold cache. Baseline mode accepts only `https://` registries: Bazel records no hashes for `file://` ones. Tests: `python3 -m unittest discover -s tests`, plus `CHARIOT_BAZEL_TESTS=1` for the Bazel end-to-end cases.
 
-`clone-lock.sh WORKSPACE [PROFILE]` clones each selected source at its locked commit (with submodules where `init_submodules`) for `check-checkout`. CI runs it per profile when the `CHARIOT_READ_TOKEN` secret is set; otherwise the job reports NOT RUN.
+`clone-lock.sh WORKSPACE [PROFILE]` clones each selected source at its locked commit (with submodules where `init_submodules`; for an external source those its inventory requires) for `check-checkout`. CI runs it per profile when the `CHARIOT_READ_TOKEN` secret is set; otherwise the job reports NOT RUN.
+
+An **external** source is a third-party fork the project pins but does not own. It is no platform: only the sources in its `consumers` may depend on it, not the master either, and a profile that selects it must also select a consumer. It may carry submodules, each with its commit and remote:
+
+```json
+{
+  "id": "somefork", "role": "external", "consumers": ["chariot-firmware"],
+  "remote": "https://github.com/org/somefork.git", "sha": "<40 hex>", "license_review": "pending",
+  "init_submodules": true,
+  "gitlinks": {
+    "modules/lib": {"sha": "<40 hex>", "remote": "https://github.com/org/lib.git"},
+    "modules/unused": {"sha": "<40 hex>", "remote": "https://github.com/org/unused.git", "absent": "why it must not be there"}
+  }
+}
+```
+
+The inventory is recursive and complete. An entry with `absent` (a reason) must not be checked out, and its own submodules are not listed; every other entry must be. `clone-lock.sh` initialises only the others.
 
 One selection drives everything. `generate`, `check-checkout` and `edges` all use the same profile's sources and their unique module providers. An edge whose endpoint is a lock module outside the selection fails.
 

@@ -359,6 +359,91 @@ class EdgesTest(Case):
                                                   "@pero_theia//rt:r"})
 
 
+def external(i="fork", sha=SHA, consumers=("chariot-firmware",), links=None, remote=None, modules=None):
+    s = src(i, role="external", sha=sha, modules=modules, remote=remote or "https://github.com/perotheia/%s.git" % i)
+    s["consumers"] = list(consumers)
+    if links is not None:
+        s.update(init_submodules=True, gitlinks=links)
+    return s
+
+
+class ExternalTest(Case):
+    """A pinned third-party fork that only its named consumers may select or depend on."""
+    FW = src("chariot-firmware", role="firmware", modules={"chariot_firmware": "."})
+    HMI = src("chariot-hmi", modules={"chariot_hmi": "."})
+    LINK = {"sha": "d" * 40, "remote": "https://github.com/org/lib.git"}
+
+    def mf_ext(self, deps=None, **profiles):
+        return self.mf(base_lock([external(modules={"fork": "."}), self.FW, self.HMI]), deps=deps, profiles=profiles)
+
+    def test_external_with_its_consumer_passes(self):
+        m = self.mf_ext(fw={"sources": ["fork", "chariot-firmware"]})
+        self.assertEqual(lock.validate(m), [])
+        self.assertIn('module_name = "fork"', lock.generate(m, "fw"))
+
+    def test_profile_without_a_consumer_fails(self):
+        for others in ([], ["chariot-hmi"]):
+            m = self.mf_ext(p={"sources": ["fork"] + others})
+            self.assertFails(lock.validate(m), "profile p: external source fork selected without a consumer")
+            with self.assertRaises(lock.LockError):
+                lock.generate(m, "p")
+
+    def test_edge_only_from_a_consumer(self):
+        m = self.mf_ext()
+        into = "@@fork+//lib:l"
+        self.assertEqual(lock.check_edges(m, [("@@chariot_firmware+//fw:f", into)]), [])
+        for frm, who in (("@@chariot_hmi+//ui:u", "chariot-hmi"), ("//system:rig", "chariot")):
+            self.assertFails(lock.check_edges(m, [(frm, into)], kinds={into: "cc_library"}),
+                             "%s is not a consumer of external fork" % who)
+
+    def test_dependencies_yaml_cannot_widen_the_consumers(self):
+        d = copy.deepcopy(DEPS)
+        d["allow"].append({"from": "chariot-hmi", "to": "fork", "target": "lib", "kind": "pure-library"})
+        m = self.mf_ext(deps=d)
+        self.assertFails(lock.validate(m), "only the lock names its consumers")
+        self.assertFails(lock.check_edges(m, [("@@chariot_hmi+//ui:u", "@@fork+//lib:l")]), "not a consumer")
+        d = copy.deepcopy(DEPS)
+        d["implicit"]["roles"].append("external")
+        self.assertFails(lock.validate(self.mf_ext(deps=d)), "role external cannot be implicit")
+
+    def test_declared_bazel_dep_only_from_a_consumer(self):
+        ws = tempfile.mkdtemp(prefix="chariot-ws-")
+        self.addCleanup(shutil.rmtree, ws, True)
+        mod = 'module(name = "%s", version = "0.0.0")\nbazel_dep(name = "fork", version = "0.0.0")\n'
+        m = self.mf(base_lock([
+            external(modules={"fork": "."}, sha=make_repo(os.path.join(ws, "fork"), {"MODULE.bazel": 'module(name = "fork")\n'})),
+            dict(self.FW, sha=make_repo(os.path.join(ws, "chariot-firmware"), {"MODULE.bazel": mod % "chariot_firmware"})),
+            dict(self.HMI, sha=make_repo(os.path.join(ws, "chariot-hmi"), {"MODULE.bazel": mod % "chariot_hmi"}))]))
+        self.assertEqual(lock.check_checkout(m, ws),
+                         ["checkout chariot-hmi: bazel_dep 'fork': not a consumer of external fork"])
+
+    def test_bazel_module_with_submodules_is_blocked(self):
+        with self.assertRaises(lock.LockError):
+            lock.generate(self.mf(base_lock([external(modules={"fork": "."}, links={"lib": self.LINK})])))
+
+    def test_schema_ties_consumers_and_remotes_to_the_role(self):
+        self.assertEqual(self.errs(base_lock([external(links={"lib": self.LINK})])), [])
+        no_consumer = external()
+        del no_consumer["consumers"]
+        no_inventory = external()
+        no_inventory["init_submodules"] = True
+        platform = src("theia", role="platform", remote="https://github.com/perotheia/theia.git")
+        bad = [no_consumer, no_inventory, external(consumers=()), external(links={"lib": "d" * 40}),
+               external(links={"lib": dict(self.LINK, absent=" ")}),
+               external(links={"lib": dict(self.LINK, remote="https://user:tok@github.com/org/lib.git")}),
+               dict(platform, consumers=["chariot-firmware"]),
+               dict(platform, init_submodules=True, gitlinks={"lib": self.LINK})]
+        for s in bad:
+            self.assertFails(self.errs(base_lock([s])), "schema: sources/0")
+
+    def test_consumer_and_remote_must_fit_an_external_source(self):
+        e = self.errs(base_lock([external(consumers=["chariot", "theia"]), src("theia", role="platform")]))
+        self.assertFails(e, "consumer chariot has role integration")
+        self.assertFails(e, "consumer theia has role platform")
+        e = self.errs(base_lock([external(remote="https://github.com/chariot-ai-dev/fork.git")]))
+        self.assertFails(e, "a chariot-ai-dev repository is not external")
+
+
 class CoverageTest(Case):
     """A profile's dependency check must cover its roots and selected sources (codex, step 2)."""
     GOOD = ('digraph g {\n  "@chariot_contracts//t:w (1)" -> "@chariot_contracts//lib:l (1)"\n'
@@ -567,6 +652,118 @@ class CheckoutTest(Case):
         e = self.run_check({"MODULE.bazel": self.MOD}, mutate=add_sub)
         # HEAD moved by the submodule commit; the submodule rule must fire regardless
         self.assertFails(e, "carry no submodules")
+
+
+ID = ("-c", "user.name=t", "-c", "user.email=t@example.org")
+
+
+def add_submodule(d, url, path):
+    git(d, "-c", "protocol.file.allow=always", "submodule", "add", "-q", url, path)
+    git(d, *ID, "commit", "-qm", "add " + path)
+    return git(d, "rev-parse", "HEAD")
+
+
+class ExternalSubmodulesTest(Case):
+    """fork -> mid -> mid/leaf from file:// remotes, the leaf by a relative URL; the inventory covers both."""
+
+    def setUp(self):
+        self.t = tempfile.mkdtemp(prefix="chariot-ext-")
+        self.addCleanup(shutil.rmtree, self.t, True)
+        at = lambda n: os.path.join(self.t, n)
+        self.leaf, self.mid = "file://" + at("leaf"), "file://" + at("mid")
+        leaf = make_repo(at("leaf"), {"f": "x"})
+        make_repo(at("mid"), {"g": "x"})
+        git(at("mid"), "remote", "add", "origin", self.mid)   # what ../leaf is relative to
+        mid = add_submodule(at("mid"), "../leaf", "leaf")
+        make_repo(at("fork-src"), {"h": "x"})
+        self.head = add_submodule(at("fork-src"), self.mid, "mods/mid")
+        self.links = {"mods/mid": {"sha": mid, "remote": self.mid},
+                      "mods/mid/leaf": {"sha": leaf, "remote": self.leaf}}
+        self.ws = at("ws")
+        self.co = os.path.join(self.ws, "fork")
+        git(self.t, "-c", "protocol.file.allow=always", "clone", "-q", "--recursive", at("fork-src"), self.co)
+
+    def check(self, links=None, **kw):
+        s = external(sha=self.head, links=self.links if links is None else links, **kw)
+        return lock.check_checkout(self.mf(base_lock([s])), self.ws)
+
+    def test_recursive_inventory_passes(self):
+        self.assertEqual(self.check(), [])
+        self.assertEqual(lock.submodule_inventory(self.co, "file://%s/fork-src" % self.t), (self.links, []))
+
+    def test_changed_nested_remote_fails_at_the_same_commit(self):
+        leaf = os.path.join(self.co, "mods/mid/leaf")
+        head = git(leaf, "rev-parse", "HEAD")
+        git(leaf, "remote", "set-url", "origin", "https://user:tok@evil.example/leaf.git")
+        self.assertEqual(git(leaf, "rev-parse", "HEAD"), head)
+        e = self.check()
+        self.assertFails(e, "submodule mods/mid/leaf: fetched from https://evil.example/leaf.git")
+        self.assertNotIn("tok", " ".join(e))
+
+    def test_inventory_differences_fail(self):
+        def links(path, **kw):
+            return dict(self.links, **{path: dict(self.links[path], **kw)})
+        missing = dict(self.links)
+        del missing["mods/mid/leaf"]
+        for inv, needle in (
+                (links("mods/mid/leaf", remote="https://github.com/org/leaf.git"), "submodule mods/mid/leaf remote is"),
+                (links("mods/mid/leaf", sha="e" * 40), "submodule mods/mid/leaf sha is"),
+                (missing, "submodule mods/mid/leaf sha is"),
+                (dict(self.links, gone=self.links["mods/mid"]), "submodule gone sha is absent")):
+            self.assertFails(self.check(inv), needle)
+
+    def test_submodules_without_an_inventory_fail(self):
+        s = external(sha=self.head)
+        self.assertFails(lock.check_checkout(self.mf(base_lock([s])), self.ws), "submodule mods/mid sha is")
+
+    def test_submodule_not_checked_out_fails(self):
+        git(os.path.join(self.co, "mods/mid"), "submodule", "--quiet", "deinit", "-f", "leaf")
+        self.assertFails(self.check(), "submodule mods/mid/leaf is not checked out")
+
+    def test_nested_commit_or_edit_fails(self):
+        leaf = os.path.join(self.co, "mods/mid/leaf")
+        open(os.path.join(leaf, "f"), "w").write("y")
+        self.assertFails(self.check(), "submodule mods/mid/leaf: working tree is dirty")
+        git(leaf, *ID, "commit", "-qam", "moved")
+        self.assertFails(self.check(), "submodule mods/mid/leaf: HEAD")
+
+    def absent(self, *paths):
+        return {p: dict(v, absent="the build uses another tree") if p in paths else v for p, v in self.links.items()}
+
+    def test_deliberately_absent_submodule_passes_only_when_absent(self):
+        links = self.absent("mods/mid/leaf")
+        self.assertFails(self.check(links), "submodule mods/mid/leaf is checked out, inventory says it is deliberately absent")
+        git(os.path.join(self.co, "mods/mid"), "submodule", "--quiet", "deinit", "-f", "leaf")
+        self.assertEqual(self.check(links), [])
+        self.assertFails(self.check(), "submodule mods/mid/leaf is not checked out")   # without the record
+        # its commit and remote stay checked, against the parent's tree
+        moved = dict(links, **{"mods/mid/leaf": dict(links["mods/mid/leaf"], sha="e" * 40)})
+        self.assertFails(self.check(moved), "submodule mods/mid/leaf sha is")
+
+    def test_absent_covers_only_its_own_path(self):
+        links = self.absent("mods/mid")
+        del links["mods/mid/leaf"]
+        git(self.co, "submodule", "--quiet", "deinit", "-f", "mods/mid")
+        self.assertEqual(self.check(links), [])
+        os.makedirs(os.path.join(self.co, "mods/mid"), exist_ok=True)
+        open(os.path.join(self.co, "mods/mid/stray"), "w").write("x")
+        self.assertFails(self.check(links), "deliberately absent")
+
+    def test_clone_lock_fetches_what_the_inventory_requires(self):
+        env = dict(os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="protocol.file.allow", GIT_CONFIG_VALUE_0="always")
+        for n, links in enumerate((self.links, self.absent("mods/mid/leaf"))):
+            r = Root(base_lock([external(sha=self.head, links=links, remote="file://%s/fork-src" % self.t)]))
+            self.addCleanup(r.close)
+            os.makedirs(os.path.join(r.dir, "scripts"))
+            shutil.copy(os.path.join(ROOT, "scripts", "clone-lock.sh"), os.path.join(r.dir, "scripts"))
+            ws = os.path.join(self.t, "cloned%d" % n)
+            subprocess.run(["sh", os.path.join(r.dir, "scripts", "clone-lock.sh"), ws], check=True, capture_output=True, env=env)
+            self.assertEqual(lock.check_checkout(r.mf(), ws), [])
+            self.assertEqual(os.path.exists(os.path.join(ws, "fork/mods/mid/leaf/f")), n == 0)
+
+    def test_same_checkout_under_a_chariot_role_still_fails(self):
+        s = src("fork", role="firmware", sha=self.head)
+        self.assertFails(lock.check_checkout(self.mf(base_lock([s])), self.ws), "carry no submodules")
 
 
 @unittest.skipUnless(shutil.which("bazel") and os.environ.get("CHARIOT_BAZEL_TESTS") == "1",
