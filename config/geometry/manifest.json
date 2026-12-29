@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "generator": "scripts/geometry.py",
+  "source": {
+    "id": "chariot-device",
+    "commit": "b63f74e7599ae1e04204028aab82f89bdedd4549",
+    "path": "geometry/chair-geometry.yaml",
+    "sha256": "sha256:a85ec8f0bcad8929ddef8bd866bb03fba360d2d51f5084d7cbc1ec16b4d08ac5"
+  },
+  "status": {
+    "track": "estimate",
+    "wheel_radius": "maker",
+    "wheelbase": "estimate",
+    "caster_radius": "maker",
+    "caster_spacing": "estimate",
+    "axle_from_rear": "estimate",
+    "length": "maker",
+    "width": "maker",
+    "height": "maker",
+    "camera_yaw": "decision",
+    "camera_pitch": "decision",
+    "camera_xyz": "estimate"
+  },
+  "outputs": {
+    "cameras/rig_poses.json": "sha256:985ca6ccb02392bc71ced959d30ff9c33e1c5cecdefe711a19bc26559bbf914a",
+    "cameras/rig_sitl.geometry.json": "sha256:a210c9adfc4ea837661616ed16811ae4584aa7c6f17436ef1a8ef0732069a7af",
+    "firmware/SIM_ChairGeometry.h": "sha256:829128a2d61077676ff96a7534b3c33f09f4a088591a9bf47239dc8cca0118c3",
+    "plant/chair_plant.geometry.json": "sha256:130ffbd231773d086cc342a2f839c1db99d8e0e3247fffbd45e375f892823b0e"
+  },
+  "content_hash": "sha256:8bb28f17bd9ae463d54e055b7a44ed96d9127a4fb2957830df50da0fd68b3b8a"
+}
