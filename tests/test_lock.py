@@ -867,6 +867,86 @@ class FirmwareInputsTest(Case):
         self.assertEqual(lock.check_firmware_inputs(m, self.d, m.sources), [])
 
 
+class IntentPinsTest(Case):
+    """chariot-intent's behaviour/world/*.pin and the master lock name the same Metis commits."""
+    W = "behaviour/world/"
+    PINS = {W + "catalog.pin": "1" * 40 + "\n",
+            W + "semantic-world.pin": "# why\n" + "2" * 40 + "\n",
+            W + "toolchain.pin": "# comment\nmetis-lang %s\nmetispy %s\n" % ("3" * 40, "4" * 40)}
+    SHAS = {"metis-catalog": "1" * 40, "metis-worlds": "2" * 40, "metis-lang": "3" * 40, "metispy": "4" * 40}
+
+    def setUp(self):
+        self.ws = tempfile.mkdtemp(prefix="chariot-ws-")
+        self.addCleanup(shutil.rmtree, self.ws, True)
+        self.d = os.path.join(self.ws, "chariot-intent")
+
+    def sources(self, **shas):
+        return [external(i, sha=s, consumers=["chariot-intent"]) for i, s in dict(self.SHAS, **shas).items()]
+
+    def lockdoc(self, pins=None, sources=None):
+        """`pins` replaces files of PINS; None removes one."""
+        files = {p: t for p, t in dict(self.PINS, **(pins or {})).items() if t is not None}
+        shutil.rmtree(self.d, True)
+        head = make_repo(self.d, dict(files, **{"README.md": ""}))
+        return base_lock([src("chariot-intent", sha=head)] + (self.sources() if sources is None else sources))
+
+    def check(self, **kw):
+        m = self.mf(self.lockdoc(**kw))
+        return lock.check_intent_pins(m, self.d, m.sources)
+
+    def test_equal_pins_pass(self):
+        self.assertEqual(self.check(), [])
+        self.assertEqual(lock.validate(self.mf(self.lockdoc())), [])
+
+    def test_a_moved_commit_fails_on_either_side(self):
+        for sid in self.SHAS:
+            e = self.check(sources=self.sources(**{sid: "e" * 40}))
+            self.assertEqual(len(e), 1, e)
+            self.assertFails(e, "%s is %s, the lock says %s" % (sid, self.SHAS[sid], "e" * 40))
+        e = self.check(pins={self.W + "catalog.pin": "e" * 40 + "\n"})
+        self.assertEqual(len(e), 1, e)
+        self.assertFails(e, "catalog.pin: metis-catalog is " + "e" * 40)
+
+    def test_a_source_on_one_side_only_fails(self):
+        self.assertFails(self.check(sources=self.sources()[1:]), "metis-catalog is no external source of chariot-intent")
+        self.assertFails(self.check(pins={self.W + "toolchain.pin": "metis-lang %s\n" % ("3" * 40)}), "no pin for source metispy")
+        self.assertFails(self.check(pins={self.W + "catalog.pin": None}), "no pin for source metis-catalog")
+        self.assertEqual(self.check(sources=self.sources() + [external("theirs")]), [])   # another consumer's source
+        wrong = self.sources()
+        wrong[0]["consumers"] = ["chariot-hmi"]
+        self.assertFails(self.check(sources=wrong), "metis-catalog is no external source of chariot-intent")
+
+    def test_unreadable_pins_fail(self):
+        for name, text, want in (("catalog.pin", "main\n", "catalog.pin:1: not a commit"),
+                                 ("catalog.pin", "1" * 12 + "\n", "catalog.pin:1: not a commit"),
+                                 ("catalog.pin", ("1" * 40 + "\n") * 2, "metis-catalog is pinned twice"),
+                                 ("catalog.pin", "", "no pin for source metis-catalog"),
+                                 ("toolchain.pin", "metispy\n", "toolchain.pin:1: not a repository and a commit"),
+                                 ("toolchain.pin", self.PINS[self.W + "toolchain.pin"] + "metispy %s\n" % ("4" * 40),
+                                  "metispy is pinned twice"),
+                                 ("other.pin", "5" * 40 + "\n", "other.pin: unknown pin file")):
+            self.assertFails(self.check(pins={self.W + name: text}), want)
+        m = self.mf(self.lockdoc())
+        m.sources["chariot-intent"]["sha"] = "f" * 40
+        self.assertFails(lock.check_intent_pins(m, self.d, m.sources), "cannot read")
+
+    def test_check_checkout_and_the_command_run_it(self):
+        for shas, bad in (({}, 0), ({"metispy": "e" * 40}, 1)):
+            r = Root(self.lockdoc(sources=self.sources(**shas)), profiles={
+                "in": {"sources": ["chariot-intent", *self.SHAS]},
+                "partial": {"sources": ["chariot-intent", *list(self.SHAS)[1:]]}})
+            self.addCleanup(r.close)
+            hits = lambda p: [e for e in lock.check_checkout(r.mf(), self.ws, profile=p) if ".pin" in e]
+            self.assertEqual(len(hits("in")), bad)
+            self.assertFails(hits("partial"), "metis-catalog is no external source")   # not closed
+            self.assertEqual(lock.main(["--root", r.dir, "check-inputs", "--intent", self.d]), bad)
+
+    def test_edits_in_the_working_tree_have_no_influence(self):
+        m = self.mf(self.lockdoc())
+        open(os.path.join(self.d, self.W + "catalog.pin"), "w").write("")
+        self.assertEqual(lock.check_intent_pins(m, self.d, m.sources), [])
+
+
 @unittest.skipUnless(shutil.which("bazel") and os.environ.get("CHARIOT_BAZEL_TESTS") == "1",
                      "set CHARIOT_BAZEL_TESTS=1 to run the Bazel cases")
 class BazelTest(Case):

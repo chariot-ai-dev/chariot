@@ -6,6 +6,7 @@
   lock.py check-checkout --workspace DIR            pinned checkouts: HEAD, clean, submodules,
                                                     .bazelversion, declared bazel_deps
   lock.py check-inputs --firmware DIR               the locked chariot-firmware's build/inputs.lock vs this lock
+  lock.py check-inputs --intent DIR                 the locked chariot-intent's behaviour/world/*.pin vs this lock
   lock.py edges [--profile NAME] [--scope S] [--query FILE [--kinds FILE]]
                                                     direct cross-repo edges and rule kinds vs allowlist
   lock.py dev-flags --dev ID=PATH...                --override_module flags for .bazelrc.user
@@ -561,6 +562,56 @@ def check_firmware_inputs(mf, d, source_ids, notes=None):
     return errs
 
 
+INTENT_ID, INTENT_PINS = "chariot-intent", "behaviour/world/"
+# The pin files that hold one commit, and the source it is of. toolchain.pin has "<source> <commit>" lines.
+INTENT_SINGLE = {"catalog.pin": "metis-catalog", "semantic-world.pin": "metis-worlds"}
+
+
+def check_intent_pins(mf, d, source_ids):
+    """chariot-intent checks itself without the master, from its own pin files. They and this lock must
+    name the same commits: every external source of chariot-intent in `source_ids` has one pin with the
+    same commit, and no other pin exists. Read from the locked commit in `d`, not from its working tree."""
+    sha = mf.sources[INTENT_ID]["sha"]
+    git = lambda *a: subprocess.run(["git", "-C", d] + list(a), capture_output=True, text=True)
+    r = git("ls-tree", "--name-only", sha, INTENT_PINS)
+    if r.returncode:
+        return ["%s: cannot read %s:%s: %s" % (INTENT_ID, sha, INTENT_PINS, r.stderr.strip()[:200])]
+    errs, pins = [], {}
+    for path in sorted(p for p in r.stdout.splitlines() if p.endswith(".pin")):
+        name = path[len(INTENT_PINS):]
+        if name != "toolchain.pin" and name not in INTENT_SINGLE:
+            errs.append("%s: unknown pin file" % path)
+            continue
+        r = git("show", "%s:%s" % (sha, path))
+        if r.returncode:
+            errs.append("%s: cannot read %s:%s: %s" % (INTENT_ID, sha, path, r.stderr.strip()[:200]))
+            continue
+        for n, line in enumerate(r.stdout.splitlines(), 1):
+            f = line.split()
+            if not f or line.startswith("#"):
+                continue
+            if name in INTENT_SINGLE:
+                f, what = [INTENT_SINGLE[name]] + f, "a commit"
+            else:
+                what = "a repository and a commit"
+            if len(f) != 2 or not re.fullmatch("[0-9a-f]{40}", f[1]):
+                errs.append("%s:%d: not %s" % (path, n, what))
+            elif f[0] in pins:
+                errs.append("%s:%d: %s is pinned twice" % (path, n, f[0]))
+            else:
+                pins[f[0]] = (path, f[1])
+    want = {sid: mf.sources[sid]["sha"] for sid in source_ids
+            if mf.sources[sid]["role"] == "external" and INTENT_ID in mf.sources[sid].get("consumers", [])}
+    for sid in sorted(set(want) | set(pins)):
+        if sid not in pins:
+            errs.append("%s*.pin: no pin for source %s" % (INTENT_PINS, sid))
+        elif sid not in want:
+            errs.append("%s: %s is no external source of %s in this selection" % (pins[sid][0], sid, INTENT_ID))
+        elif pins[sid][1] != want[sid]:
+            errs.append("%s: %s is %s, the lock says %s" % (pins[sid][0], sid, pins[sid][1], want[sid]))
+    return errs
+
+
 def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=None):
     """workspace/<id> must be a clean checkout of the pinned commit, for every selected source."""
     errs = []
@@ -587,6 +638,8 @@ def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=
             errs.append("checkout %s: working tree is dirty" % sid)
         if sid == FIRMWARE_ID:
             errs += check_firmware_inputs(mf, d, sel.sources, notes)
+        if sid == INTENT_ID:
+            errs += check_intent_pins(mf, d, sel.sources)
         if s["role"] == "external":
             errs += ["checkout %s: %s" % (sid, e) for e in check_external_submodules(d, s["remote"], s.get("gitlinks", {}))]
             sub = []
@@ -902,7 +955,9 @@ def main(argv=None):
     c.add_argument("--workspace", required=True)
     c.add_argument("--profile")
     ci = sp.add_parser("check-inputs")
-    ci.add_argument("--firmware", required=True, help="any clone of chariot-firmware that has the locked commit")
+    ci = ci.add_mutually_exclusive_group(required=True)
+    ci.add_argument("--intent", help="any clone of chariot-intent that has the locked commit")
+    ci.add_argument("--firmware", help="any clone of chariot-firmware that has the locked commit")
     e = sp.add_parser("edges")
     e.add_argument("--profile")
     e.add_argument("--query", help="saved `bazel cquery --output=graph` text instead of running bazel")
@@ -938,10 +993,13 @@ def main(argv=None):
                 print("NOTE " + n)
             return rc
         if a.cmd == "check-inputs":
-            if FIRMWARE_ID not in mf.sources:
-                raise LockError("%s is not in the lock" % FIRMWARE_ID)
+            owner = FIRMWARE_ID if a.firmware else INTENT_ID
+            if owner not in mf.sources:
+                raise LockError("%s is not in the lock" % owner)
             notes = []
-            rc = report(check_firmware_inputs(mf, a.firmware, mf.sources, notes), "check-inputs")
+            errs = (check_firmware_inputs(mf, a.firmware, mf.sources, notes) if a.firmware
+                    else check_intent_pins(mf, a.intent, mf.sources))
+            rc = report(errs, "check-inputs")
             for n in notes:
                 print("NOTE " + n)
             return rc

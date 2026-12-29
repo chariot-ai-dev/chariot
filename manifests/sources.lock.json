@@ -233,6 +233,77 @@
       ],
       "license_review": "pending",
       "notes": "revision named by the pinned Zephyr's west.yml; an input of chariot-firmware's R5F build"
+    },
+    {
+      "id": "chariot-intent",
+      "remote": "https://github.com/chariot-ai-dev/chariot-intent.git",
+      "sha": "a40a406c1f6b404df82d54a149b4fb5d41e1be23",
+      "role": "component",
+      "license_review": "pending",
+      "notes": "the wheelchair behaviour rules from metis-wheelchair 8d18f9b, behaviour unchanged; no Bazel module. behaviour/world/*.pin must equal the metis sources below"
+    },
+    {
+      "id": "metis-lang",
+      "remote": "https://github.com/metis-lang-dev/metis-lang.git",
+      "sha": "09494cb2de057e9089610c53384cac5fec76708f",
+      "role": "external",
+      "consumers": [
+        "chariot-intent"
+      ],
+      "license_review": "pending",
+      "notes": "the rules' compiler metisc; built with make and the host's OCaml. Equal to chariot-intent behaviour/world/*.pin"
+    },
+    {
+      "id": "metispy",
+      "remote": "https://github.com/metis-lang-dev/metispy.git",
+      "sha": "f35a73d7015e6fecfda9f2cad4415fd9fd8c0bcb",
+      "role": "external",
+      "consumers": [
+        "chariot-intent"
+      ],
+      "license_review": "pending",
+      "notes": "the Python runtime that plays the image. Equal to chariot-intent behaviour/world/*.pin"
+    },
+    {
+      "id": "metis-agent",
+      "remote": "https://github.com/metis-lang-dev/metis-agent.git",
+      "sha": "eb605727c7e15e364278166ae8514260db6b1462",
+      "role": "external",
+      "consumers": [
+        "chariot-intent"
+      ],
+      "license_review": "pending",
+      "notes": "py/: the agent runtime that plays the image. Equal to chariot-intent behaviour/world/*.pin",
+      "init_submodules": true,
+      "gitlinks": {
+        "third_party/llama.cpp": {
+          "sha": "0c1e57098bba43ac29e6e3b677cdceebdd22334f",
+          "remote": "https://github.com/ggml-org/llama.cpp.git",
+          "absent": "the scenes play with no language model; check.sh does not fetch it"
+        }
+      }
+    },
+    {
+      "id": "metis-worlds",
+      "remote": "https://github.com/metis-lang-dev/metis-worlds.git",
+      "sha": "005ef6198b2f8c130fa0c261a02202041078ab53",
+      "role": "external",
+      "consumers": [
+        "chariot-intent"
+      ],
+      "license_review": "pending",
+      "notes": "libs/semantic-world: the world model of the scenes; three tests also read road/, the car side of the shared rules. Equal to chariot-intent behaviour/world/*.pin"
+    },
+    {
+      "id": "metis-catalog",
+      "remote": "https://github.com/metis-lang-dev/metis-catalog.git",
+      "sha": "72fd9847cce47d4aaf5967ce61dfdcee91e57af0",
+      "role": "external",
+      "consumers": [
+        "chariot-intent"
+      ],
+      "license_review": "pending",
+      "notes": "domains/road only: the shared road rules the chair includes by name. Equal to chariot-intent behaviour/world/*.pin"
     }
   ],
   "artifacts": [],
