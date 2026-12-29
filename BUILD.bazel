@@ -1,0 +1,2 @@
+# The chair's safety box for the components that take it as a file.
+exports_files(["config/geometry/limits/safety_limits.json"])

@@ -19,6 +19,7 @@ allow:
   - {from: chariot-hmi,        to: chariot-spatial, target: spr, kind: pure-library}
   - {from: chariot-workbench,  to: chariot-motion,  target: trajplan, kind: pure-library}
   - {from: chariot-workbench,  to: chariot-motion,  target: control,  kind: pure-library}
+  - {from: chariot-workbench,  to: chariot-motion,  target: wc,       kind: pure-library}
 forbid_reach:
   from_roles: [component, firmware, device]
   to_roles: [workbench, verification, learning]

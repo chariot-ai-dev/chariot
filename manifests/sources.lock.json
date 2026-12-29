@@ -22,35 +22,35 @@
     {
       "id": "chariot-contracts",
       "remote": "https://github.com/chariot-ai-dev/chariot-contracts.git",
-      "sha": "cc917643ec7008ef67f54dd847a941cdb05a1db2",
+      "sha": "a22bb2e335a3392d69edb9acd37c1378299e5556",
       "role": "component",
       "modules": {
         "chariot_contracts": "."
       },
       "license_review": "pending",
-      "notes": "contracts main cc91764 (system.mavlink: the MAVLink connector's messages from chariot_ws 7a03231, 2026-12-29; before it ca8e8bd)"
+      "notes": "main a22bb2e, set for a release"
     },
     {
       "id": "chariot-spatial",
       "remote": "https://github.com/chariot-ai-dev/chariot-spatial.git",
-      "sha": "683ae6268cae371460c3b02baff3a8db65b3cfba",
+      "sha": "b7029828fed431a2841344ff7d4e2ead20bddce0",
       "role": "component",
       "modules": {
         "chariot_spatial": "."
       },
       "license_review": "pending",
-      "notes": "spatial main 683ae62 (Apache-2.0 licence and migration record on top of 23213e0: P10 tests T8/T9 and SPR-EXTENSIONS \u00a76 from spr perception-ext, 2026-12-29)"
+      "notes": "main b702982, set for a release"
     },
     {
       "id": "chariot-vehicle",
       "remote": "https://github.com/chariot-ai-dev/chariot-vehicle.git",
-      "sha": "e798d285a5352f733d87887d4a7595f5018597f2",
+      "sha": "ab10afa6f272cbb86c306a8f7288b2fe50ddbb9a",
       "role": "component",
       "modules": {
         "chariot_vehicle": "."
       },
       "license_review": "pending",
-      "notes": "vehicle main e798d28 (the MAVLink connector from chariot_ws 7a03231, behaviour unchanged, 2026-12-29)"
+      "notes": "main ab10afa, set for a release"
     },
     {
       "id": "chariot-device",
@@ -240,10 +240,10 @@
     {
       "id": "chariot-intent",
       "remote": "https://github.com/chariot-ai-dev/chariot-intent.git",
-      "sha": "15eee8f4ba3c513281f18a0c3b5258f0456a664d",
+      "sha": "7265c16c0e441fc69360445d5d0ae63c8dfb5bd5",
       "role": "component",
       "license_review": "pending",
-      "notes": "the wheelchair behaviour rules from metis-wheelchair 8d18f9b, behaviour unchanged; no Bazel module. behaviour/world/*.pin must equal the metis sources below"
+      "notes": "main 7265c16, set for a release"
     },
     {
       "id": "metis-lang",
@@ -316,42 +316,54 @@
     {
       "id": "chariot-workbench",
       "remote": "https://github.com/chariot-ai-dev/chariot-workbench.git",
-      "sha": "636b9271fc482f21499ba8ee23680339e470f8fc",
+      "sha": "030b2bda1a40fd40ae8f405e7939efe0a698f6c1",
       "role": "workbench",
       "license_review": "pending",
-      "notes": "test-only: the chair's rules in SUMO (sumo/), milestone 1; no Bazel module. It plays the rules with the Metis sources chariot-intent pins. sumo/sources.pin may name older commits than this lock (lock.py check-inputs reports them)"
+      "notes": "main 030b2bd, set for a release",
+      "modules": {
+        "chariot_workbench": "."
+      }
     },
     {
       "id": "chariot-testing",
       "remote": "https://github.com/chariot-ai-dev/chariot-testing.git",
-      "sha": "97f173b15508ebdef4284c21ad840b19cf3d05a4",
+      "sha": "767ac7bc3c52ce2b51bfb4a1b653b38908fd5b60",
       "role": "verification",
       "license_review": "pending",
-      "notes": "test-only: verification cases, limits and run records; the SUMO bench reads v1/sumo/limits.yaml. No Bazel module"
+      "notes": "main 767ac7b, set for a release"
     },
     {
       "id": "chariot-motion",
       "remote": "https://github.com/chariot-ai-dev/chariot-motion.git",
-      "sha": "485cf322b51e4e881c07df84b9617c460b1ef350",
+      "sha": "3b0ad1d7f408c7d7f56fa5de5e1310ea113d639d",
       "role": "component",
       "license_review": "pending",
-      "notes": "skeleton: README files only, no code yet"
+      "notes": "main 3b0ad1d, set for a release",
+      "modules": {
+        "chariot_motion": "."
+      }
     },
     {
       "id": "chariot-perception",
       "remote": "https://github.com/chariot-ai-dev/chariot-perception.git",
-      "sha": "d91c40b826ad99e45316da43f6488a18804eb054",
+      "sha": "3a47eda8af1ee196075466197f6ec7a684e05e9b",
       "role": "component",
       "license_review": "pending",
-      "notes": "skeleton: README files only, no code yet"
+      "notes": "main 3a47eda, set for a release",
+      "modules": {
+        "chariot_perception": "."
+      }
     },
     {
       "id": "chariot-hmi",
       "remote": "https://github.com/chariot-ai-dev/chariot-hmi.git",
-      "sha": "2c902462680dab8b44d2cebc06441a17f414d5da",
+      "sha": "faa149380712723b7d1b9d9310558368c5e99d96",
       "role": "component",
       "license_review": "pending",
-      "notes": "skeleton: README files only, no code yet"
+      "notes": "main faa1493, set for a release",
+      "modules": {
+        "chariot_hmi": "."
+      }
     },
     {
       "id": "chariot-learning",

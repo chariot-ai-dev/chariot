@@ -9,4 +9,4 @@ sources: [theia, chariot-contracts, chariot-device, chariot-vehicle, chariot-spa
           chariot-firmware, ardupilot, zephyr, cmsis, cmsis_6, hal_ti, libmetal, open-amp]
 artifacts: []
 # The dependency check (lock.py edges) covers the configured graph of these roots.
-edge_roots: ["@chariot_contracts//...", "@chariot_spatial//...", "@chariot_vehicle//..."]
+edge_roots: ["@chariot_contracts//...", "@chariot_spatial//...", "@chariot_vehicle//...", "@chariot_hmi//...", "@chariot_motion//...", "@chariot_perception//..."]

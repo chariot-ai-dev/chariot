@@ -5,21 +5,49 @@
 git_override(
     module_name = "chariot_contracts",
     remote = "https://github.com/chariot-ai-dev/chariot-contracts.git",
-    commit = "cc917643ec7008ef67f54dd847a941cdb05a1db2",
+    commit = "a22bb2e335a3392d69edb9acd37c1378299e5556",
+)
+
+# source chariot-hmi (component)
+git_override(
+    module_name = "chariot_hmi",
+    remote = "https://github.com/chariot-ai-dev/chariot-hmi.git",
+    commit = "faa149380712723b7d1b9d9310558368c5e99d96",
+)
+
+# source chariot-motion (component)
+git_override(
+    module_name = "chariot_motion",
+    remote = "https://github.com/chariot-ai-dev/chariot-motion.git",
+    commit = "3b0ad1d7f408c7d7f56fa5de5e1310ea113d639d",
+)
+
+# source chariot-perception (component)
+git_override(
+    module_name = "chariot_perception",
+    remote = "https://github.com/chariot-ai-dev/chariot-perception.git",
+    commit = "3a47eda8af1ee196075466197f6ec7a684e05e9b",
 )
 
 # source chariot-spatial (component)
 git_override(
     module_name = "chariot_spatial",
     remote = "https://github.com/chariot-ai-dev/chariot-spatial.git",
-    commit = "683ae6268cae371460c3b02baff3a8db65b3cfba",
+    commit = "b7029828fed431a2841344ff7d4e2ead20bddce0",
 )
 
 # source chariot-vehicle (component)
 git_override(
     module_name = "chariot_vehicle",
     remote = "https://github.com/chariot-ai-dev/chariot-vehicle.git",
-    commit = "e798d285a5352f733d87887d4a7595f5018597f2",
+    commit = "ab10afa6f272cbb86c306a8f7288b2fe50ddbb9a",
+)
+
+# source chariot-workbench (workbench)
+git_override(
+    module_name = "chariot_workbench",
+    remote = "https://github.com/chariot-ai-dev/chariot-workbench.git",
+    commit = "030b2bda1a40fd40ae8f405e7939efe0a698f6c1",
 )
 
 # source theia (platform)

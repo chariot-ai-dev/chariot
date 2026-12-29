@@ -4,5 +4,12 @@
 addresses:
   - {type: 0xD07D2601, node: MavCtrl, package: system.vehicle, owner: chariot-vehicle}
   - {type: 0xD07D2602, node: MavLink, package: system.vehicle, owner: chariot-vehicle}
-reserved:
-  - {types: [0xD07D2701, 0xD07D2702, 0xD07D2703], owner: chariot-motion, for: "the wheelchair nodes of the prototype (system.wc)"}
+  - {type: 0xD07D2701, node: WcTraj, package: system.wc, owner: chariot-motion}
+  - {type: 0xD07D2702, node: WcCtrl, package: system.wc, owner: chariot-motion}
+  - {type: 0xD07D2703, node: WcArbiter, package: system.wc, owner: chariot-motion}
+  - {type: 0xD07D2801, node: CamCtrl, package: system.camingest, owner: chariot-perception}
+  - {type: 0xD07D2802, node: CamSource, package: system.camingest, owner: chariot-perception}
+  - {type: 0xD07D2803, node: CamCheck, package: system.camingest, owner: chariot-perception}
+  - {type: 0xD07D2901, node: SprMeteor, package: system.meteor, owner: chariot-perception}
+  - {type: 0xD07D2903, node: SprScene, package: system.spr_scene, owner: chariot-perception}
+reserved: []

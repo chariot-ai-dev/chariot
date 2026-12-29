@@ -1,0 +1,8 @@
+# Scoped migration profile: the motion libraries and nodes, the contracts they speak, the grid's reader (chariot-spatial
+# spr) and the platform (ADR-006). Passing it gives VT-01 evidence for this scope; it is not a V1/V2/V3 profile.
+profile: motion-scope
+class: product  # the driving nodes run on the chair
+sources: [theia, chariot-contracts, chariot-spatial, chariot-motion]
+artifacts: []
+# The dependency check (lock.py edges) covers the configured graph of these roots.
+edge_roots: ["@chariot_motion//..."]
