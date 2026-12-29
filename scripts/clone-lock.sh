@@ -5,6 +5,8 @@ set -eu
 WS=$1; PROFILE=${2:-}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$WS"
+# Theia names its submodules by ssh address, which needs a GitHub key. Read them over https, for this script only.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf GIT_CONFIG_VALUE_0=git@github.com:
 python3 - "$ROOT" "$PROFILE" <<'PY' | while read -r id remote sha subs links; do
 import json, sys, yaml, os
 root, prof = sys.argv[1], sys.argv[2]
