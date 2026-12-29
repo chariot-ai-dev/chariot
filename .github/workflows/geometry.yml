@@ -10,7 +10,8 @@ jobs:
       - run: python3 -m unittest discover -s tests -p test_geometry.py -v
   regenerate:
     # chariot-device is private: without CHARIOT_READ_TOKEN this job reports NOT RUN (a warning), never PASS.
-    # The consumers' own files are not checked here: the ArduPilot fork and chariot_ws are not in the source lock yet.
+    # The consumers' own files are not checked here: chariot_ws is not in the source lock, and the
+    # locked ArduPilot fork still differs from the generated values (geometry.py check ardupilot).
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

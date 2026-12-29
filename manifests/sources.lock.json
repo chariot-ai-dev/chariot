@@ -48,6 +48,180 @@
       "role": "component",
       "license_review": "pending",
       "notes": "device main b63f74e (wc-hardware b792402 design: pins, KiCad, harness, BOM, geometry master; no Bazel module, checked by make in its CI). Step 4 pin was 80cc1d5; f576074 (requirements.txt, docs, CI) and b63f74e (MIGRATION source line) are the review follow-ups (s-42a1c9de)"
+    },
+    {
+      "id": "chariot-firmware",
+      "remote": "https://github.com/chariot-ai-dev/chariot-firmware.git",
+      "sha": "c44585ffcbb8e9778431b1724837c1dd4f006636",
+      "role": "firmware",
+      "license_review": "pending",
+      "notes": "reproducible R5F build (build/), two overlays, force-joystick firmware; no Bazel module. The HIL variant reproduces the prototype image byte for byte; nothing built from here has run on a board. build/inputs.lock must equal the external sources below (lock.py check-inputs); it alone pins the build container and the Zephyr tag"
+    },
+    {
+      "id": "ardupilot",
+      "remote": "https://github.com/perotheia/ardupilot.git",
+      "sha": "10729151834d01cbd1811f60bae24b596ec47ff6",
+      "role": "external",
+      "consumers": [
+        "chariot-firmware"
+      ],
+      "init_submodules": true,
+      "license_review": "pending",
+      "notes": "fork branch ai64 (ArduRover for the AI-64 R5F). Required submodules are the rows of chariot-firmware build/inputs.lock",
+      "gitlinks": {
+        "modules/ChibiOS": {
+          "sha": "73f152d383775897584c60e3b597cf42a1dd74cd",
+          "remote": "https://github.com/ArduPilot/ChibiOS.git",
+          "absent": "not an input of the firmware build, which compiles offline without it"
+        },
+        "modules/CrashDebug": {
+          "sha": "599965086437137ec0fe66e185611f43f335f889",
+          "remote": "https://github.com/ardupilot/CrashDebug",
+          "absent": "not an input of the firmware build, which compiles offline without it"
+        },
+        "modules/DroneCAN/DSDL": {
+          "sha": "04e0e818b06c180eb1720fcdf16484d0f12895ee",
+          "remote": "https://github.com/DroneCAN/DSDL.git"
+        },
+        "modules/DroneCAN/dronecan_dsdlc": {
+          "sha": "de47a8972b7d8c59e50c3acfab5754db29798caa",
+          "remote": "https://github.com/DroneCAN/dronecan_dsdlc"
+        },
+        "modules/DroneCAN/libcanard": {
+          "sha": "601ed35467e0ac38819df17cd7c918de19f62d58",
+          "remote": "https://github.com/DroneCAN/libcanard"
+        },
+        "modules/DroneCAN/libcanard/drivers/avr/avr-can-lib": {
+          "sha": "9c6bc9118de66d6edaf1b8539e2b9717ba26d123",
+          "remote": "https://github.com/rennerm/avr-can-lib",
+          "absent": "not an input of the firmware build, which compiles offline without it"
+        },
+        "modules/DroneCAN/pydronecan": {
+          "sha": "08cda37aaf2958657399606653b99ceb5a6beae0",
+          "remote": "https://github.com/DroneCAN/pydronecan"
+        },
+        "modules/Micro-CDR": {
+          "sha": "3d1b17703c7cf4f22def2910bc845bdb5152d7b5",
+          "remote": "https://github.com/ardupilot/Micro-CDR.git",
+          "absent": "not an input of the firmware build, which compiles offline without it"
+        },
+        "modules/Micro-XRCE-DDS-Client": {
+          "sha": "97175304425c5bee87c6fddd99de1ef8d0c394dc",
+          "remote": "https://github.com/ardupilot/Micro-XRCE-DDS-Client.git",
+          "absent": "not an input of the firmware build, which compiles offline without it"
+        },
+        "modules/gbenchmark": {
+          "sha": "d572f4777349d43653b21d6c2fc63020ab326db2",
+          "remote": "https://github.com/google/benchmark.git",
+          "absent": "not an input of the firmware build, which compiles offline without it"
+        },
+        "modules/gsoap": {
+          "sha": "e1f690585d4803402584962bfaa8240ecaf1db30",
+          "remote": "https://github.com/ArduPilot/gsoap",
+          "absent": "not an input of the firmware build, which compiles offline without it"
+        },
+        "modules/gtest": {
+          "sha": "c5fed93f941865a0e912e9baf46ded713506590a",
+          "remote": "https://github.com/ArduPilot/googletest"
+        },
+        "modules/littlefs": {
+          "sha": "34be692aafaaf4319a18e415b08aa4332697408b",
+          "remote": "https://github.com/ArduPilot/littlefs.git"
+        },
+        "modules/lwip": {
+          "sha": "a6bf350c679ed8ba042ad58bf81cc540d61bb605",
+          "remote": "https://github.com/ArduPilot/lwip.git",
+          "absent": "not fetched by the firmware build; ArduPilot's SITL compiles it, the R5F image does not"
+        },
+        "modules/mavlink": {
+          "sha": "035ffa630d54de8e5fc0f4fafc32182287738819",
+          "remote": "https://github.com/ArduPilot/mavlink"
+        },
+        "modules/mavlink/pymavlink": {
+          "sha": "ec06837a50688b5974094876c3c9d1b8bf86629d",
+          "remote": "https://github.com/ArduPilot/pymavlink.git"
+        },
+        "modules/modules/fs/fatfs": {
+          "sha": "f4ead3bf4a6dab3a07d7b5f5315795c073db568d",
+          "remote": "https://github.com/zephyrproject-rtos/fatfs.git",
+          "absent": "not an input of the firmware build, which compiles offline without it"
+        },
+        "modules/waf": {
+          "sha": "35eadbb64e2052099a853b571e507c33032b392c",
+          "remote": "https://github.com/ArduPilot/waf.git"
+        },
+        "modules/zephyr": {
+          "sha": "3c64b79ddb645afc2a06dedd6fbb32ea8b88e585",
+          "remote": "https://github.com/zephyrproject-rtos/zephyr.git",
+          "absent": "wrong tree: another, older Zephyr without this board; the build uses the source zephyr through ZEPHYR_BASE"
+        }
+      }
+    },
+    {
+      "id": "zephyr",
+      "remote": "https://github.com/perotheia/zephyr.git",
+      "sha": "acd7993b39535ef8730fc00f27bbec49438218ec",
+      "role": "external",
+      "consumers": [
+        "chariot-firmware"
+      ],
+      "license_review": "pending",
+      "notes": "fork branch ai64: v4.5.0 plus our commits for the AI-64 R5F"
+    },
+    {
+      "id": "cmsis",
+      "remote": "https://github.com/zephyrproject-rtos/cmsis",
+      "sha": "512cc7e895e8491696b61f7ba8066b4a182569b8",
+      "role": "external",
+      "consumers": [
+        "chariot-firmware"
+      ],
+      "license_review": "pending",
+      "notes": "revision named by the pinned Zephyr's west.yml; an input of chariot-firmware's R5F build"
+    },
+    {
+      "id": "cmsis_6",
+      "remote": "https://github.com/zephyrproject-rtos/CMSIS_6",
+      "sha": "1c1840af7a7e757d6e2fec3ddb0e5ce0dfcc93c8",
+      "role": "external",
+      "consumers": [
+        "chariot-firmware"
+      ],
+      "license_review": "pending",
+      "notes": "revision named by the pinned Zephyr's west.yml; an input of chariot-firmware's R5F build"
+    },
+    {
+      "id": "hal_ti",
+      "remote": "https://github.com/zephyrproject-rtos/hal_ti",
+      "sha": "53c80140dd69905cc5e034f637eff9c66b2f9654",
+      "role": "external",
+      "consumers": [
+        "chariot-firmware"
+      ],
+      "license_review": "pending",
+      "notes": "revision named by the pinned Zephyr's west.yml; an input of chariot-firmware's R5F build"
+    },
+    {
+      "id": "libmetal",
+      "remote": "https://github.com/zephyrproject-rtos/libmetal",
+      "sha": "77237e9748212796a8f93a33689ce935fb9c81c2",
+      "role": "external",
+      "consumers": [
+        "chariot-firmware"
+      ],
+      "license_review": "pending",
+      "notes": "revision named by the pinned Zephyr's west.yml; an input of chariot-firmware's R5F build"
+    },
+    {
+      "id": "open-amp",
+      "remote": "https://github.com/zephyrproject-rtos/open-amp",
+      "sha": "01032a8a7bdfdd541686f5dfa3671e602b9fcbff",
+      "role": "external",
+      "consumers": [
+        "chariot-firmware"
+      ],
+      "license_review": "pending",
+      "notes": "revision named by the pinned Zephyr's west.yml; an input of chariot-firmware's R5F build"
     }
   ],
   "artifacts": [],

@@ -1,0 +1,8 @@
+# Scoped migration profile: the R5F firmware and every source its build fetches, checkout only (ADR-006).
+# Evidence: the pinned checkouts, and chariot-firmware's build/inputs.lock equal to this lock (lock.py
+# check-checkout). No Bazel module, so no edge check. The build itself is chariot-firmware's build/build.sh.
+# Not ready for a chair or a board: nothing built from these pins has run on hardware, and the build container
+# and the Zephyr tag are pinned only in inputs.lock.
+profile: firmware-scope
+sources: [chariot-firmware, ardupilot, zephyr, cmsis, cmsis_6, hal_ti, libmetal, open-amp]
+artifacts: []
