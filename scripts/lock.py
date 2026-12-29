@@ -7,6 +7,7 @@
                                                     .bazelversion, declared bazel_deps
   lock.py check-inputs --firmware DIR               the locked chariot-firmware's build/inputs.lock vs this lock
   lock.py check-inputs --intent DIR                 the locked chariot-intent's behaviour/world/*.pin vs this lock
+  lock.py check-inputs --workbench DIR              the locked chariot-workbench's sumo/sources.pin and sumo.txt
   lock.py edges [--profile NAME] [--scope S] [--query FILE [--kinds FILE]]
                                                     direct cross-repo edges and rule kinds vs allowlist
   lock.py dev-flags --dev ID=PATH...                --override_module flags for .bazelrc.user
@@ -612,6 +613,52 @@ def check_intent_pins(mf, d, source_ids):
     return errs
 
 
+BENCH_ID, BENCH_PINS, BENCH_SUMO, SUMO_ID = "chariot-workbench", "sumo/sources.pin", "sumo/sumo.txt", "eclipse-sumo"
+
+
+def check_bench_pins(mf, d, source_ids, notes=None):
+    """chariot-workbench checks itself without the master, from its own sumo/sources.pin and sumo.txt.
+    A bench may stay at older commits on purpose, and it can never name the master commit that pins it:
+    a commit that differs is a note. An unreadable line, a repository this selection does not have, or a
+    SUMO other than the locked artifact fails. Read from the locked commit in `d`, not its working tree."""
+    sha, errs, pins, text = mf.sources[BENCH_ID]["sha"], [], {}, {}
+    for path in (BENCH_PINS, BENCH_SUMO):
+        r = subprocess.run(["git", "-C", d, "show", "%s:%s" % (sha, path)], capture_output=True, text=True)
+        if r.returncode:
+            errs.append("%s: cannot read %s:%s: %s" % (BENCH_ID, sha, path, r.stderr.strip()[:200]))
+        text[path] = [(n, l) for n, l in enumerate(r.stdout.splitlines(), 1) if l.strip() and not l.startswith("#")]
+    if errs:
+        return errs
+    for n, line in text[BENCH_PINS]:
+        f = line.split()
+        if len(f) != 2 or not re.fullmatch("[0-9a-f]{40}", f[1]):
+            errs.append("%s:%d: not a repository and a commit" % (BENCH_PINS, n))
+        elif f[0] in pins:
+            errs.append("%s:%d: %s is pinned twice" % (BENCH_PINS, n, f[0]))
+        else:
+            pins[f[0]] = f[1]
+    if not text[BENCH_PINS]:
+        errs.append("%s: pins nothing" % BENCH_PINS)
+    for sid, pin in sorted(pins.items()):
+        if sid == MASTER_ID:
+            note = "reads this master at %s; a bench cannot name the commit that pins it" % pin
+        elif sid not in source_ids:
+            errs.append("%s: %s is no source of this selection" % (BENCH_PINS, sid))
+            continue
+        elif pin != mf.sources[sid]["sha"]:
+            note = "reads %s at %s, the lock says %s: its results are not of this lock" % (sid, pin, mf.sources[sid]["sha"])
+        else:
+            continue
+        if notes is not None:
+            notes.append("%s: %s" % (BENCH_PINS, note))
+    a = mf.artifacts.get(SUMO_ID)
+    want = ["%s==%s --hash=%s" % (SUMO_ID, a["version"], a["digest"])] if a else []
+    have = [" ".join(line.split()) for _, line in text[BENCH_SUMO]]
+    if not want or have != want:
+        errs.append("%s: installs %s, the lock says %s" % (BENCH_SUMO, "; ".join(have) or "nothing", (want or ["nothing"])[0]))
+    return errs
+
+
 def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=None):
     """workspace/<id> must be a clean checkout of the pinned commit, for every selected source."""
     errs = []
@@ -640,6 +687,8 @@ def check_checkout(mf, workspace, master_bazelversion=None, profile=None, notes=
             errs += check_firmware_inputs(mf, d, sel.sources, notes)
         if sid == INTENT_ID:
             errs += check_intent_pins(mf, d, sel.sources)
+        if sid == BENCH_ID:
+            errs += check_bench_pins(mf, d, sel.sources, notes)
         if s["role"] == "external":
             errs += ["checkout %s: %s" % (sid, e) for e in check_external_submodules(d, s["remote"], s.get("gitlinks", {}))]
             sub = []
@@ -957,6 +1006,7 @@ def main(argv=None):
     ci = sp.add_parser("check-inputs")
     ci = ci.add_mutually_exclusive_group(required=True)
     ci.add_argument("--intent", help="any clone of chariot-intent that has the locked commit")
+    ci.add_argument("--workbench", help="any clone of chariot-workbench that has the locked commit")
     ci.add_argument("--firmware", help="any clone of chariot-firmware that has the locked commit")
     e = sp.add_parser("edges")
     e.add_argument("--profile")
@@ -993,12 +1043,13 @@ def main(argv=None):
                 print("NOTE " + n)
             return rc
         if a.cmd == "check-inputs":
-            owner = FIRMWARE_ID if a.firmware else INTENT_ID
+            owner = FIRMWARE_ID if a.firmware else INTENT_ID if a.intent else BENCH_ID
             if owner not in mf.sources:
                 raise LockError("%s is not in the lock" % owner)
             notes = []
             errs = (check_firmware_inputs(mf, a.firmware, mf.sources, notes) if a.firmware
-                    else check_intent_pins(mf, a.intent, mf.sources))
+                    else check_intent_pins(mf, a.intent, mf.sources) if a.intent
+                    else check_bench_pins(mf, a.workbench, mf.sources, notes))
             rc = report(errs, "check-inputs")
             for n in notes:
                 print("NOTE " + n)

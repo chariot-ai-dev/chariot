@@ -947,6 +947,69 @@ class IntentPinsTest(Case):
         self.assertEqual(lock.check_intent_pins(m, self.d, m.sources), [])
 
 
+class BenchPinsTest(Case):
+    """chariot-workbench's sumo/sources.pin may lag behind the lock; its SUMO must be the locked one."""
+    PINS = "# why\nchariot-intent %s\nchariot %s\nchariot-testing %s\n" % ("1" * 40, "9" * 40, "2" * 40)
+    SUMO = "# SUMO\neclipse-sumo==1.18.0 --hash=%s\n" % DIG
+    TOOL = {"id": "eclipse-sumo", "role": "workbench", "uri": "https://example.org/sumo.whl", "version": "1.18.0",
+            "digest": DIG, "fetch": "script", "license_review": "pending"}
+
+    def setUp(self):
+        self.ws = tempfile.mkdtemp(prefix="chariot-ws-")
+        self.addCleanup(shutil.rmtree, self.ws, True)
+        self.d = os.path.join(self.ws, "chariot-workbench")
+
+    def lockdoc(self, pins=PINS, sumo=SUMO, intent="1" * 40, tools=(TOOL,)):
+        shutil.rmtree(self.d, True)
+        head = make_repo(self.d, {"sumo/sources.pin": pins, "sumo/sumo.txt": sumo})
+        return base_lock([src("chariot-workbench", role="workbench", sha=head), src("chariot-intent", sha=intent),
+                          src("chariot-testing", role="verification", sha="2" * 40)], tools)
+
+    def check(self, **kw):
+        m, notes = self.mf(self.lockdoc(**kw)), []
+        return lock.check_bench_pins(m, self.d, m.sources, notes), notes
+
+    def test_equal_pins_pass_and_the_master_is_only_named(self):
+        e, notes = self.check()
+        self.assertEqual(e, [])
+        self.assertEqual(notes, ["sumo/sources.pin: reads this master at %s; a bench cannot name the commit that pins it" % ("9" * 40)])
+        self.assertEqual(lock.validate(self.mf(self.lockdoc())), [])
+
+    def test_an_older_commit_is_reported_and_passes(self):
+        e, notes = self.check(intent="e" * 40)
+        self.assertEqual(e, [])
+        self.assertTrue(any("reads chariot-intent at %s, the lock says %s" % ("1" * 40, "e" * 40) in n for n in notes), notes)
+
+    def test_unreadable_or_unknown_pins_fail(self):
+        for pins, want in (("chariot-intent main\n", "sources.pin:1: not a repository and a commit"),
+                           (self.PINS + "chariot-intent %s\n" % ("1" * 40), "chariot-intent is pinned twice"),
+                           (self.PINS + "chariot-hmi %s\n" % ("3" * 40), "chariot-hmi is no source of this selection"),
+                           ("# nothing\n", "pins nothing")):
+            self.assertFails(self.check(pins=pins)[0], want)
+        m = self.mf(self.lockdoc())
+        m.sources["chariot-workbench"]["sha"] = "f" * 40
+        self.assertFails(lock.check_bench_pins(m, self.d, m.sources), "cannot read")
+
+    def test_another_sumo_fails(self):
+        for sumo in (self.SUMO.replace("1.18.0", "1.19.0"), self.SUMO.replace("b" * 64, "c" * 64), "",
+                     "eclipse-sumo==1.18.0\n", self.SUMO + "other==1.0\n"):
+            self.assertFails(self.check(sumo=sumo)[0], "sumo/sumo.txt: installs ")
+        self.assertFails(self.check(tools=())[0], "the lock says nothing")
+
+    def test_check_checkout_and_the_command_run_it(self):
+        full = ["chariot-workbench", "chariot-intent", "chariot-testing"]
+        for sumo, bad in ((self.SUMO, 0), (self.SUMO.replace("1.18.0", "1.19.0"), 1)):
+            r = Root(self.lockdoc(sumo=sumo, intent="e" * 40), profiles={
+                "bench": {"sources": full, "artifacts": ["eclipse-sumo"]}, "partial": {"sources": full[:2]}})
+            self.addCleanup(r.close)
+            notes = []
+            hits = lambda p: [e for e in lock.check_checkout(r.mf(), self.ws, profile=p, notes=notes) if "sumo/" in e]
+            self.assertEqual(len(hits("bench")), bad)
+            self.assertTrue(any("reads chariot-intent" in n for n in notes), notes)
+            self.assertFails(hits("partial"), "chariot-testing is no source of this selection")
+            self.assertEqual(lock.main(["--root", r.dir, "check-inputs", "--workbench", self.d]), bad)
+
+
 @unittest.skipUnless(shutil.which("bazel") and os.environ.get("CHARIOT_BAZEL_TESTS") == "1",
                      "set CHARIOT_BAZEL_TESTS=1 to run the Bazel cases")
 class BazelTest(Case):

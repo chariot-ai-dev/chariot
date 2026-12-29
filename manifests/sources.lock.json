@@ -237,7 +237,7 @@
     {
       "id": "chariot-intent",
       "remote": "https://github.com/chariot-ai-dev/chariot-intent.git",
-      "sha": "a40a406c1f6b404df82d54a149b4fb5d41e1be23",
+      "sha": "15eee8f4ba3c513281f18a0c3b5258f0456a664d",
       "role": "component",
       "license_review": "pending",
       "notes": "the wheelchair behaviour rules from metis-wheelchair 8d18f9b, behaviour unchanged; no Bazel module. behaviour/world/*.pin must equal the metis sources below"
@@ -248,7 +248,8 @@
       "sha": "09494cb2de057e9089610c53384cac5fec76708f",
       "role": "external",
       "consumers": [
-        "chariot-intent"
+        "chariot-intent",
+        "chariot-workbench"
       ],
       "license_review": "pending",
       "notes": "the rules' compiler metisc; built with make and the host's OCaml. Equal to chariot-intent behaviour/world/*.pin"
@@ -259,7 +260,8 @@
       "sha": "f35a73d7015e6fecfda9f2cad4415fd9fd8c0bcb",
       "role": "external",
       "consumers": [
-        "chariot-intent"
+        "chariot-intent",
+        "chariot-workbench"
       ],
       "license_review": "pending",
       "notes": "the Python runtime that plays the image. Equal to chariot-intent behaviour/world/*.pin"
@@ -270,7 +272,8 @@
       "sha": "eb605727c7e15e364278166ae8514260db6b1462",
       "role": "external",
       "consumers": [
-        "chariot-intent"
+        "chariot-intent",
+        "chariot-workbench"
       ],
       "license_review": "pending",
       "notes": "py/: the agent runtime that plays the image. Equal to chariot-intent behaviour/world/*.pin",
@@ -289,7 +292,8 @@
       "sha": "005ef6198b2f8c130fa0c261a02202041078ab53",
       "role": "external",
       "consumers": [
-        "chariot-intent"
+        "chariot-intent",
+        "chariot-workbench"
       ],
       "license_review": "pending",
       "notes": "libs/semantic-world: the world model of the scenes; three tests also read road/, the car side of the shared rules. Equal to chariot-intent behaviour/world/*.pin"
@@ -300,12 +304,41 @@
       "sha": "72fd9847cce47d4aaf5967ce61dfdcee91e57af0",
       "role": "external",
       "consumers": [
-        "chariot-intent"
+        "chariot-intent",
+        "chariot-workbench"
       ],
       "license_review": "pending",
       "notes": "domains/road only: the shared road rules the chair includes by name. Equal to chariot-intent behaviour/world/*.pin"
+    },
+    {
+      "id": "chariot-workbench",
+      "remote": "https://github.com/chariot-ai-dev/chariot-workbench.git",
+      "sha": "636b9271fc482f21499ba8ee23680339e470f8fc",
+      "role": "workbench",
+      "license_review": "pending",
+      "notes": "test-only: the chair's rules in SUMO (sumo/), milestone 1; no Bazel module. It plays the rules with the Metis sources chariot-intent pins. sumo/sources.pin may name older commits than this lock (lock.py check-inputs reports them)"
+    },
+    {
+      "id": "chariot-testing",
+      "remote": "https://github.com/chariot-ai-dev/chariot-testing.git",
+      "sha": "97f173b15508ebdef4284c21ad840b19cf3d05a4",
+      "role": "verification",
+      "license_review": "pending",
+      "notes": "test-only: verification cases, limits and run records; the SUMO bench reads v1/sumo/limits.yaml. No Bazel module"
     }
   ],
-  "artifacts": [],
+  "artifacts": [
+    {
+      "id": "eclipse-sumo",
+      "role": "workbench",
+      "uri": "https://files.pythonhosted.org/packages/9e/5f/b198314593b262a90ed50407f07758560da8794369510e28e86be1623e0a/eclipse_sumo-1.18.0-py2.py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      "version": "1.18.0",
+      "digest": "sha256:2f742a3f7c938b9718109159910ebbc031485eeb715610f40e4b02fa51dee0ac",
+      "fetch": "script",
+      "platform": "linux-x86_64",
+      "license_review": "pending",
+      "notes": "SUMO, a test tool of chariot-workbench, not shipped with anything. Licence EPL-2.0 or GPL-2.0-or-later. Fetched by pip with --require-hashes from chariot-workbench sumo/sumo.txt, which must equal this entry"
+    }
+  ],
   "resolution_snapshots": []
 }
