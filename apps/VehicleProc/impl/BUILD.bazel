@@ -35,5 +35,6 @@ cc_library(
     ],
     deps = [
         "//apps/VehicleProc/lib:chair_lib",
+        "//lib/rights",
     ],
 )

@@ -35,5 +35,6 @@ cc_library(
     ],
     deps = [
         "//apps/SignalsProc/lib:chair_lib",
+        "//lib/rights",
     ],
 )

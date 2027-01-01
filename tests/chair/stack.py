@@ -55,10 +55,11 @@ def start():
 
 
 def process(name):
-    """(pid, its parent's pid) of the program <name>, or (None, None)."""
+    """(pid, its parent's pid) of the program <name>, or (None, None). By its short name: where /proc/PID/exe of a supervisor with
+    capabilities points, only root may see."""
     for d in os.listdir("/proc"):
         try:
-            if d.isdigit() and os.readlink("/proc/%s/exe" % d).rsplit("/", 1)[-1] == name:
+            if d.isdigit() and open("/proc/%s/comm" % d).read().strip() == name:
                 state, parent = open("/proc/%s/stat" % d).read().rsplit(")", 1)[1].split()[:2]
                 if state != "Z":
                     return int(d), int(parent)

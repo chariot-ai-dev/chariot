@@ -1,0 +1,10 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+# Linked into every process of the chair by apps/*/impl/BUILD.bazel. Nothing calls it: it works by being there (alwayslink).
+cc_library(
+    name = "rights",
+    srcs = ["drop_rights.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra"],
+    visibility = ["//apps:__subpackages__"],
+    alwayslink = True,
+)
