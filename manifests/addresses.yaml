@@ -4,6 +4,7 @@
 addresses:
   - {type: 0xD07D2601, node: MavCtrl, package: system.vehicle, owner: chariot-vehicle}
   - {type: 0xD07D2602, node: MavLink, package: system.vehicle, owner: chariot-vehicle}
+  - {type: 0xD07D2603, node: ChairSignals, package: system.vehicle, owner: chariot-vehicle}
   - {type: 0xD07D2701, node: WcTraj, package: system.wc, owner: chariot-motion}
   - {type: 0xD07D2702, node: WcCtrl, package: system.wc, owner: chariot-motion}
   - {type: 0xD07D2703, node: WcArbiter, package: system.wc, owner: chariot-motion}

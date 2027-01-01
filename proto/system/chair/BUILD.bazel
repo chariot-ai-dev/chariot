@@ -1,0 +1,12 @@
+# nanopb code of the generated chair.proto (scripts/gen_system.sh).
+load("@pero_theia//platform/runtime:nanopb.bzl", "nanopb_codec")
+
+package(default_visibility = ["//visibility:public"])
+
+nanopb_codec(
+    name = "chair_pb",
+    options = "chair.options",
+    proto = "chair.proto",
+)
+filegroup(name = "chair_pb_c", srcs = ["chair.pb.c"])
+filegroup(name = "chair_pb_h", srcs = ["chair.pb.h"])

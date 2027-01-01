@@ -1,0 +1,14 @@
+// chair: what runs on the chair's Linux computer, one composition for each process.
+package system.chair
+
+import system.vehicle.*
+
+// The lamps and sounds, alone in their process: if it ends, nothing that drives ends with it, above all not the
+// MAVLink connector (MavCtrl, MavLink), which gets a composition of its own.
+composition SignalsProc {
+    prototype ChairSignals signals
+}
+
+cluster Chair {
+    composition SignalsProc signals
+}

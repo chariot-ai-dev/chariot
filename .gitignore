@@ -13,3 +13,13 @@ __pycache__/
 
 # theia install writes development certificates here
 /deploy/certs/
+
+# the .art packages of the components, linked in for the generators (scripts/gen_system.sh)
+/system/contracts
+/system/mavlink
+/system/signals
+/system/vehicle
+# theia manifest, theia install
+/dist/
+/install/
+/deploy/signing/

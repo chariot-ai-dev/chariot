@@ -1,0 +1,4 @@
+// The system model: every composition of the master. `artheia check-addresses` reads it, so no two nodes share an address.
+package system
+
+import system.chair.*

@@ -17,6 +17,8 @@ Baseline builds use `--lockfile_mode=error` (`.bazelrc`), so the tracked `MODULE
 
 `release.py` sets pins and prints a release's manifest ([releases](../releases/README.md)). `run_sim.py WORKDIR` builds and runs one simulator check in the container of `deploy/host-x86_64`.
 
+`gen_system.sh CONTRACTS VEHICLE` generates the processes and the manifest from the compositions in [system](../system/README.md).
+
 `clone-lock.sh WORKSPACE [PROFILE [SOURCE...]]` clones each selected source at its locked commit (with submodules where `init_submodules`; for an external source those its inventory requires) for `check-checkout`. Every remote is public, so it needs no credentials. CI clones all sources once and runs `check-checkout` for every profile.
 
 An **external** source is a third-party fork the project pins but does not own. It is no platform: only the sources in its `consumers` may depend on it, not the master either, and a profile that selects it must also select a consumer. It may carry submodules, each with its commit and remote:

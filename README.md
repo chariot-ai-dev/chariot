@@ -16,7 +16,7 @@ Chariot master: integration, source lock, system compositions, profiles, deploy.
 |---|---|
 | `manifests/` | sources.lock.json (canonical source graph, full SHAs, generates the Bazel resolution), dependencies.yaml (approved library edges, a DAG), addresses.yaml (TIPC numbers and node ids, one owner each) |
 | `manifests/profiles/` | v1-carla, v1-control, v2-recorder, v3-chair: the selected component, model, calibration and firmware artefacts plus scoped overrides |
-| `system/` | system.art and every deployable system composition (chair app, the V1 rigs) |
+| `system/` | system.art and every deployable system composition ([system](system/README.md)); `apps/`, `proto/` and `manifest/` are generated from it |
 | `deploy/` | per-target machine layers: host-x86_64, ai64-a72 |
 | `config/` | profile overrides only; effective configs are generated from the owners' baselines (firmware params, device geometry) and hashed |
 | `scripts/` | doctor, bootstrap, lock-to-Bazel generation, ci, run-v1 |
