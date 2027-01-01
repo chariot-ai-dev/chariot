@@ -26,6 +26,8 @@ cc_library(
     deps = [
         "@pero_theia//platform/runtime:runtime",
         "//proto:platform_protos",
+        # imported package's proto (this package references its messages).
+        "@chariot_motion//proto/system/wc:wc_proto",
         # The State structs the lib binds as the GenServer State type live
         # in the (write-once, app-owned) impl/<Node>_state.hh headers,
         # exposed by the leaf chair_state target — depended

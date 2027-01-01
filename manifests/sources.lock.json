@@ -5,16 +5,16 @@
     {
       "id": "theia",
       "remote": "https://github.com/perotheia/theia.git",
-      "sha": "26efe3dd55a629295c3f3b251bcc0c39e893685a",
+      "sha": "0bc527d17646cb200cbf9b9abcf77e7686642895",
       "role": "platform",
       "modules": {
         "pero_theia": "."
       },
       "init_submodules": true,
       "license_review": "pending",
-      "notes": "Theia main 26efe3d (0.3.12: RDS on the pinned iceoryx 2.95.4 through a module extension, iox-roudi shipped as /opt/theia/bin/iox-roudi except on AGL; com TLS start fix 9a4c5ad; IVX offline agl/agl-pi4 build PASS 2026-12-29). Earlier pin d4f6257 (runtime 0.3.10). Submodules: artheia 3c8e4a3 (prebuilt path from config), rf-theia f20d442, etcd-cpp-apiv3 c23845e (see gitlinks). Prototype pin was 36c97f4e",
+      "notes": "Theia main 0bc527d (runtime 0.3.12: the generated mains and the supervisor end their timers and beats before the nodes go, needs TimerService::stop). Earlier pin 26efe3d (RDS on the pinned iceoryx 2.95.4; iox-roudi shipped). Submodules: artheia 55de34c, rf-theia f20d442, etcd-cpp-apiv3 c23845e (see gitlinks). Prototype pin was 36c97f4e",
       "gitlinks": {
-        "artheia": "3c8e4a327843cb9b5eeb20f6a765f09f4b053605",
+        "artheia": "55de34cc6011b17380978a924659e6c99a804734",
         "rf-theia": "f20d4429eab935220c9ee297e25c5b6465dec6d1",
         "third_party/etcd-cpp-apiv3": "c23845ee907d8ef30fc6ba6c07d924982079023a"
       }
@@ -22,7 +22,7 @@
     {
       "id": "chariot-contracts",
       "remote": "https://github.com/chariot-ai-dev/chariot-contracts.git",
-      "sha": "a22bb2e335a3392d69edb9acd37c1378299e5556",
+      "sha": "eda4b67d1723c1d6c4f5f046062a1f7fa3dd1dd3",
       "role": "component",
       "modules": {
         "chariot_contracts": "."
@@ -44,7 +44,7 @@
     {
       "id": "chariot-vehicle",
       "remote": "https://github.com/chariot-ai-dev/chariot-vehicle.git",
-      "sha": "ab10afa6f272cbb86c306a8f7288b2fe50ddbb9a",
+      "sha": "d52f3a21d285d49d4d6300e42429aa7c65d5925b",
       "role": "component",
       "modules": {
         "chariot_vehicle": "."
@@ -335,7 +335,7 @@
     {
       "id": "chariot-motion",
       "remote": "https://github.com/chariot-ai-dev/chariot-motion.git",
-      "sha": "3b0ad1d7f408c7d7f56fa5de5e1310ea113d639d",
+      "sha": "f2710df7dcf9a5f7471b8516b7850b8c87505fc0",
       "role": "component",
       "license_review": "pending",
       "notes": "main 3b0ad1d, set for a release",

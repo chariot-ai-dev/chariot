@@ -1,14 +1,35 @@
-// chair: what runs on the chair's Linux computer, one composition for each process.
+// chair: what runs on the chair's Linux computer, one composition for each process. The supervisor starts and restarts
+// each alone, so that the end of one never takes another with it.
 package system.chair
 
 import system.vehicle.*
+import system.wc.*
 
-// The lamps and sounds, alone in their process: if it ends, nothing that drives ends with it, above all not the
-// MAVLink connector (MavCtrl, MavLink), which gets a composition of its own.
+// The MAVLink connector: the only way to the controller. MavLink owns the byte channel; the endpoint is a parameter of
+// MavCtrl, which MavLink reads, so both stay in one process.
+composition VehicleProc {
+    prototype MavCtrl mav_ctrl
+    prototype MavLink mav_link
+}
+
+// Who drives, and where: WcTraj (path) -> WcCtrl (proposal) -> WcArbiter (gate) -> MavDriveCmd to MavCtrl. The arbiter's
+// requests (arm, engage, stop) go to MavCtrl as MavRequestCast; MavState, MavHealth and MavEvent come back.
+// If the process ends, no command reaches the connector, and its rule 1 ends the drive after 300 ms.
+composition MotionProc {
+    prototype WcTraj    wc_traj
+    prototype WcCtrl    wc_ctrl
+    prototype WcArbiter wc_arbiter
+}
+
+// The lamps and sounds: nothing that drives waits for them.
 composition SignalsProc {
     prototype ChairSignals signals
 }
 
+// Perception, the map, the rules that decide and the display are not here yet: nothing sends a SignalRequest, and nobody but a test
+// asks WcTraj for a path or WcArbiter to engage.
 cluster Chair {
+    composition VehicleProc vehicle
+    composition MotionProc  motion
     composition SignalsProc signals
 }

@@ -1,0 +1,4 @@
+# What the simulated chair needs on top of ArduRover's skid-steer defaults: how much throttle gives how much speed. The model's
+# wheels turn at 1.5 m/s with full throttle. Without it the speed loop is wrong by a fifth, and a stop comes late.
+CRUISE_SPEED     0.75
+CRUISE_THROTTLE  50

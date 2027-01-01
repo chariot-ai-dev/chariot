@@ -1,0 +1,17 @@
+#!/bin/sh
+# The chair's own part of the check after an update (`theia release-swp chair --health deploy/ai64/health`). Theia has seen by then
+# that every program runs and stays; this asks whether the connector holds the line to the controller. It runs as the user theia.
+# The last line goes into the log of the update. Exit status 1: the update is taken back.
+port="${CHAIR_PORT:-/dev/ttyRPMSG0}"
+pid=""
+for p in /proc/[0-9]*; do
+    case "$(readlink "$p/exe" 2>/dev/null)" in "${THEIA_RELEASE:-/opt/theia}"*/bin/vehicle | /opt/theia/*/bin/vehicle) pid="${p#/proc/}" ;; esac
+done
+[ -n "$pid" ] || { echo "the connector does not run"; exit 1; }
+# Without the port the controller itself is off or not loaded. That is no fault of the new release, and the old one would not do better.
+[ -e "$port" ] || { echo "no $port: the controller is not there; the connector waits for it"; exit 0; }
+for f in /proc/"$pid"/fd/*; do
+    [ "$(readlink "$f")" = "$port" ] && { echo "the connector holds $port"; exit 0; }
+done
+echo "the connector (pid $pid) has not opened $port: may this user read and write it?"
+exit 1

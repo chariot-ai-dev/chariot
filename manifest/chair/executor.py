@@ -1,26 +1,20 @@
-"""Supervisor tree for system/chair/component.art — hand-editable.
+"""The supervisor's tree for system/chair/component.art. Edited by hand; gen-manifest keeps it while the processes are the same.
 
-Regenerate only with --force. gen-manifest derives an initial tree from the
-DEPLOYMENT: a ``root`` supervisor (one_for_all) whose children are one
-``<function_group>_sup`` per function group, each (one_for_one) parenting its
-processes BY NAME. ``SupervisorNode.children`` is a list of names; leaves
-resolve to the matching process at build time. Once written this file is YOURS
-to edit (restart strategies, grouping) — a plain ``gen-manifest`` run keeps it
-untouched.
+Each process has a supervisor of its own, so that its end restarts nothing else. One that ends again and again (more than three
+times in five seconds) is left stopped and the others go on: lamps that crash must not take the connector with them, and the
+services that bring an update must live when a program of the chair does not. A chair without `vehicle` or `motion` does not drive
+by itself; its controller and the joystick need neither.
 """
 from __future__ import annotations
 
-from artheia.manifest.supervisor import RestartStrategy, SupervisorNode
+from artheia.manifest.supervisor import OnLimit, RestartStrategy, SupervisorNode
+
+_PROCESSES = ["vehicle", "motion", "signals"]
 
 SUPERVISORS: list[SupervisorNode] = [
-    SupervisorNode(
-        name="root",
-        strategy=RestartStrategy.ONE_FOR_ALL,
-        children=["chair_sup"],
-    ),
-    SupervisorNode(
-        name="chair_sup",
-        strategy=RestartStrategy.ONE_FOR_ONE,
-        children=['signals'],
-    ),
+    SupervisorNode(name="root", strategy=RestartStrategy.ONE_FOR_ALL, children=["chair_sup"]),
+    SupervisorNode(name="chair_sup", strategy=RestartStrategy.ONE_FOR_ONE, children=[p + "_sup" for p in _PROCESSES]),
+] + [
+    SupervisorNode(name=p + "_sup", strategy=RestartStrategy.ONE_FOR_ONE, on_limit=OnLimit.STOP_GROUP, children=[p])
+    for p in _PROCESSES
 ]

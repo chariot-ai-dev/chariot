@@ -5,7 +5,7 @@
 git_override(
     module_name = "chariot_contracts",
     remote = "https://github.com/chariot-ai-dev/chariot-contracts.git",
-    commit = "a22bb2e335a3392d69edb9acd37c1378299e5556",
+    commit = "eda4b67d1723c1d6c4f5f046062a1f7fa3dd1dd3",
 )
 
 # source chariot-hmi (component)
@@ -19,7 +19,7 @@ git_override(
 git_override(
     module_name = "chariot_motion",
     remote = "https://github.com/chariot-ai-dev/chariot-motion.git",
-    commit = "3b0ad1d7f408c7d7f56fa5de5e1310ea113d639d",
+    commit = "f2710df7dcf9a5f7471b8516b7850b8c87505fc0",
 )
 
 # source chariot-perception (component)
@@ -40,7 +40,7 @@ git_override(
 git_override(
     module_name = "chariot_vehicle",
     remote = "https://github.com/chariot-ai-dev/chariot-vehicle.git",
-    commit = "ab10afa6f272cbb86c306a8f7288b2fe50ddbb9a",
+    commit = "d52f3a21d285d49d4d6300e42429aa7c65d5925b",
 )
 
 # source chariot-workbench (workbench)
@@ -54,6 +54,6 @@ git_override(
 git_override(
     module_name = "pero_theia",
     remote = "https://github.com/perotheia/theia.git",
-    commit = "26efe3dd55a629295c3f3b251bcc0c39e893685a",
+    commit = "0bc527d17646cb200cbf9b9abcf77e7686642895",
     init_submodules = True,
 )

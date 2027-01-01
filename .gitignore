@@ -18,7 +18,9 @@ __pycache__/
 /system/contracts
 /system/mavlink
 /system/signals
+/system/spr
 /system/vehicle
+/system/wc
 # theia manifest, theia install
 /dist/
 /install/
