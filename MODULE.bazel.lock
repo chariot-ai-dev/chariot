@@ -269,6 +269,19 @@
   },
   "selectedYankedVersions": {},
   "moduleExtensions": {
+    "@@chariot_motion+//planner/solver:prefix.bzl%solver": {
+      "general": {
+        "bzlTransitiveDigest": "ezGiMiEtotaZxC6O5m8xhC/yo7jbpvD7dJhEIdhwfWY=",
+        "usagesDigest": "MLOMOAsbPGZGFNZNfkCpfHDCUBSso1AqfvQ144l8L80=",
+        "recordedInputs": [],
+        "generatedRepoSpecs": {
+          "chair_solver": {
+            "repoRuleId": "@@chariot_motion+//planner/solver:prefix.bzl%_prefix",
+            "attributes": {}
+          }
+        }
+      }
+    },
     "@@pero_theia+//toolchains/aarch64_linux_gnu:extension.bzl%rpi4_sysroot_ext": {
       "general": {
         "bzlTransitiveDigest": "46PutWA4g0DzVrN3Xcl7AgpNBOYOSVUiN5cy+NDtb14=",

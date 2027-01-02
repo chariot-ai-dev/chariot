@@ -17,6 +17,11 @@ allow:
   - {from: chariot-perception, to: chariot-spatial, target: spr, kind: pure-library}
   - {from: chariot-motion,     to: chariot-spatial, target: spr, kind: pure-library}
   - {from: chariot-hmi,        to: chariot-spatial, target: spr, kind: pure-library}
+  # The chair's ground map and tracks: their cores, and the shelf on which the map's cells lie for its readers.
+  - {from: chariot-perception, to: chariot-spatial, target: ground, kind: pure-library}
+  - {from: chariot-perception, to: chariot-spatial, target: tracks, kind: pure-library}
+  - {from: chariot-motion,     to: chariot-spatial, target: ground, kind: pure-library}
+  - {from: chariot-intent,     to: chariot-spatial, target: ground, kind: pure-library}
   - {from: chariot-workbench,  to: chariot-motion,  target: trajplan, kind: pure-library}
   - {from: chariot-workbench,  to: chariot-motion,  target: control,  kind: pure-library}
   - {from: chariot-workbench,  to: chariot-motion,  target: wc,       kind: pure-library}

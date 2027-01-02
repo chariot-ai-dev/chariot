@@ -22,43 +22,43 @@
     {
       "id": "chariot-contracts",
       "remote": "https://github.com/chariot-ai-dev/chariot-contracts.git",
-      "sha": "eda4b67d1723c1d6c4f5f046062a1f7fa3dd1dd3",
+      "sha": "eb37c06ff45a1d1268bb5b9d3bdbfb7aa06b28c8",
       "role": "component",
       "modules": {
         "chariot_contracts": "."
       },
       "license_review": "pending",
-      "notes": "main a22bb2e, set for a release"
+      "notes": "main eb37c06"
     },
     {
       "id": "chariot-spatial",
       "remote": "https://github.com/chariot-ai-dev/chariot-spatial.git",
-      "sha": "b7029828fed431a2841344ff7d4e2ead20bddce0",
+      "sha": "761776fb53251cf38783417d3c5477ea37b66244",
       "role": "component",
       "modules": {
         "chariot_spatial": "."
       },
       "license_review": "pending",
-      "notes": "main b702982, set for a release"
+      "notes": "main 761776f"
     },
     {
       "id": "chariot-vehicle",
       "remote": "https://github.com/chariot-ai-dev/chariot-vehicle.git",
-      "sha": "d52f3a21d285d49d4d6300e42429aa7c65d5925b",
+      "sha": "9d0f4cefb5d88a90f448fab968572d112e42e064",
       "role": "component",
       "modules": {
         "chariot_vehicle": "."
       },
       "license_review": "pending",
-      "notes": "main ab10afa, set for a release"
+      "notes": "main 9d0f4ce"
     },
     {
       "id": "chariot-device",
       "remote": "https://github.com/chariot-ai-dev/chariot-device.git",
-      "sha": "dcfe611236e63be0c003b792785d1039a53b77d9",
+      "sha": "e5b1c860d40390cbe232a9e706a9dbfd5a28aa54",
       "role": "component",
       "license_review": "pending",
-      "notes": "device main dcfe611: chair geometry v4, measured, and the owner's safety limits. Design as at b63f74e (wc-hardware b792402 design: pins, KiCad, harness, BOM, geometry master; no Bazel module, checked by make in its CI). Step 4 pin was 80cc1d5; f576074 (requirements.txt, docs, CI) and b63f74e (MIGRATION source line) are the review follow-ups (s-42a1c9de)"
+      "notes": "device main e5b1c86: chair geometry v4, measured, and the owner's safety limits. Design as at b63f74e (wc-hardware b792402 design: pins, KiCad, harness, BOM, geometry master; no Bazel module, checked by make in its CI). Step 4 pin was 80cc1d5; f576074 (requirements.txt, docs, CI) and b63f74e (MIGRATION source line) are the review follow-ups (s-42a1c9de)"
     },
     {
       "id": "chariot-firmware",
@@ -240,10 +240,13 @@
     {
       "id": "chariot-intent",
       "remote": "https://github.com/chariot-ai-dev/chariot-intent.git",
-      "sha": "955e4c6dbce95cf894e16d25ae9ebdfcc2907495",
+      "sha": "13d41b08d64ba47640a15052a09bd974b2e055b0",
       "role": "component",
       "license_review": "pending",
-      "notes": "main 955e4c6, set for a release"
+      "notes": "main 13d41b0",
+      "modules": {
+        "chariot_intent": "."
+      }
     },
     {
       "id": "metis-lang",
@@ -316,10 +319,10 @@
     {
       "id": "chariot-workbench",
       "remote": "https://github.com/chariot-ai-dev/chariot-workbench.git",
-      "sha": "030b2bda1a40fd40ae8f405e7939efe0a698f6c1",
+      "sha": "057f54fdc1f65dd694606b9b5654d72890d810ee",
       "role": "workbench",
       "license_review": "pending",
-      "notes": "main 030b2bd, set for a release",
+      "notes": "main 057f54f",
       "modules": {
         "chariot_workbench": "."
       }
@@ -335,10 +338,10 @@
     {
       "id": "chariot-motion",
       "remote": "https://github.com/chariot-ai-dev/chariot-motion.git",
-      "sha": "f2710df7dcf9a5f7471b8516b7850b8c87505fc0",
+      "sha": "c49d9e9e953cb0ff7a3d075d5e101f116d68e199",
       "role": "component",
       "license_review": "pending",
-      "notes": "main 3b0ad1d, set for a release",
+      "notes": "main c49d9e9",
       "modules": {
         "chariot_motion": "."
       }
@@ -346,10 +349,10 @@
     {
       "id": "chariot-perception",
       "remote": "https://github.com/chariot-ai-dev/chariot-perception.git",
-      "sha": "3a47eda8af1ee196075466197f6ec7a684e05e9b",
+      "sha": "d47248d40dd4cc2f64652a54569f796ef37f2cdd",
       "role": "component",
       "license_review": "pending",
-      "notes": "main 3a47eda, set for a release",
+      "notes": "main d47248d",
       "modules": {
         "chariot_perception": "."
       }

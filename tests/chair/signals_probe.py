@@ -26,7 +26,7 @@ def alone():
     tree = json.loads(f.read_text())
 
     def visit(node):
-        if node["name"] in ("vehicle", "motion"):
+        if node["name"] in ("vehicle", "guard", "world"):
             node["run_on_start"] = False
         for child in node.get("children", []):
             visit(child)

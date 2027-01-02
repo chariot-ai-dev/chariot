@@ -15,8 +15,15 @@ __pycache__/
 /deploy/certs/
 
 # the .art packages of the components, linked in for the generators (scripts/gen_system.sh)
+/system/camingest
 /system/contracts
+/system/drive
+/system/groundmap
+/system/guard
 /system/mavlink
+/system/meteor
+/system/planner
+/system/rules
 /system/signals
 /system/spr
 /system/vehicle

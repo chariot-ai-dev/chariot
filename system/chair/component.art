@@ -4,6 +4,12 @@ package system.chair
 
 import system.vehicle.*
 import system.wc.*
+import system.guard.*
+import system.camingest.*
+import system.meteor.*
+import system.groundmap.*
+import system.rules.*
+import system.planner.*
 
 // The MAVLink connector: the only way to the controller. MavLink owns the byte channel; the endpoint is a parameter of
 // MavCtrl, which MavLink reads, so both stay in one process.
@@ -12,13 +18,31 @@ composition VehicleProc {
     prototype MavLink mav_link
 }
 
-// Who drives, and where: WcTraj (path) -> WcCtrl (proposal) -> WcArbiter (gate) -> MavDriveCmd to MavCtrl. The arbiter's
-// requests (arm, engage, stop) go to MavCtrl as MavRequestCast; MavState, MavHealth and MavEvent come back.
-// If the process ends, no command reaches the connector, and its rule 1 ends the drive after 300 ms.
-composition MotionProc {
-    prototype WcTraj    wc_traj
-    prototype WcCtrl    wc_ctrl
-    prototype WcArbiter wc_arbiter
+// The last word before the connector: ChairGuard follows the planner's way, slows or stops for what is missing, and looks at every
+// command once more (proposal) -> WcArbiter (gate) -> MavDriveCmd to MavCtrl. A process of its own, and small: it must go on when
+// perception, rules or planner end, for then it stops the chair along the way that it still has. The gate is with it, since a
+// command needs both. If this process ends, no command reaches the connector, and its rule 1 ends the drive after 300 ms.
+composition GuardProc {
+    prototype ChairGuard chair_guard
+    prototype WcArbiter  wc_arbiter
+}
+
+// What the chair sees: four cameras, the network, the ground map and the tracks in it. Whole pictures and the network's answers stay in
+// this process; only the map (its cells through shared memory) and the tracks leave it. It is the largest process, with the most
+// foreign code, so the likeliest to end: then the guard stops the chair, and a new one begins with a map in which nothing is free.
+composition PerceptionProc {
+    prototype CamCtrl      cam_ctrl
+    prototype CamSource    cam_source
+    prototype SprMeteor    spr_meteor
+    prototype GroundMapper ground_mapper
+}
+
+// What the chair may do, and how: ten times a second the rules give a permission, and the planner answers it with a way and a way to
+// come to rest. One without the other drives nothing. If this process ends, the guard stops the chair along the way it still has, and
+// ends the self-driving: a new start is a person's.
+composition DriveProc {
+    prototype ChairRules   chair_rules
+    prototype ChairPlanner chair_planner
 }
 
 // The lamps and sounds: nothing that drives waits for them.
@@ -26,10 +50,11 @@ composition SignalsProc {
     prototype ChairSignals signals
 }
 
-// Perception, the map, the rules that decide and the display are not here yet: nothing sends a SignalRequest, and nobody but a test
-// asks WcTraj for a path or WcArbiter to engage.
+// Two A72 cores and 2 GB: why these processes and not fewer, see manifest/chair/executor.py.
 cluster Chair {
     composition VehicleProc vehicle
-    composition MotionProc  motion
+    composition GuardProc   guard
+    composition PerceptionProc perception
+    composition DriveProc   drive
     composition SignalsProc signals
 }

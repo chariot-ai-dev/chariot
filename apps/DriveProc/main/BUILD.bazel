@@ -17,13 +17,18 @@ cc_binary(
         "-Wextra",
     ],
     deps = [
-        "//apps/MotionProc/lib:chair_lib",
-        "//apps/MotionProc/impl:chair_impl",
+        "//apps/DriveProc/lib:chair_lib",
+        "//apps/DriveProc/impl:chair_impl",
         # imported package (ROS-style): its node(s) are assembled into this
         # composition; link the prebuilt lib + impl rather than regenerating.
         # One label per PACKAGE — several imported nodes may share a lib.
-        "@chariot_motion//src/lib:wc_lib",
-        "@chariot_motion//src/impl:wc_impl",
+        "@chariot_motion//src/planner/lib:planner_lib",
+        # imported package (ROS-style): its node(s) are assembled into this
+        # composition; link the prebuilt lib + impl rather than regenerating.
+        # One label per PACKAGE — several imported nodes may share a lib.
+        "@chariot_intent//src/rules/lib:rules_lib",
+        "@chariot_intent//src/rules/impl:rules_impl",
+        "@chariot_motion//src/planner/impl:planner_impl",
         # Crash forensics — main.cc installs the fatal-signal handler.
         "@pero_theia//platform/supervisor/tombstone:tombstone",
     ],

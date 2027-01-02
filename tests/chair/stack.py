@@ -1,4 +1,5 @@
 """What the tests of the chair's processes share: the supervisor, its processes, and a voice and an ear on their messages."""
+import math
 import os
 import socket
 import subprocess
@@ -75,10 +76,15 @@ class Ear:
     def __init__(self, listen):
         Ear.serial += 1
         protos = {p: Codec(Path(os.environ[v]) / "proto") for p, v in (
-            ("system.contracts", "CONTRACTS"), ("system.mavlink", "CONTRACTS"), ("system.signals", "CONTRACTS"), ("system.wc", "MOTION"))}
+            ("system.contracts", "CONTRACTS"), ("system.mavlink", "CONTRACTS"), ("system.signals", "CONTRACTS"), ("system.drive", "CONTRACTS"),
+            ("system.camingest", "PERCEPTION"), ("system.meteor", "PERCEPTION"), ("system.rules", "INTENT"), ("system.planner", "MOTION"), ("system.wc", "MOTION"), ("system.guard", "MOTION"))}
+        protos["system.chairworld"] = Codec(ROOT / "proto")
         self.cls = lambda package, message: protos[package]._message_class(package, package.replace(".", "_") + "_" + message)
         self.ctx = ArtheiaContext(str(ROOT / "system/wc/package.art"), proto_root=os.environ["MOTION"] + "/proto")
         self.probe = self.ctx.probe_external(0x7E57D07E, (os.getpid() & 0xFFFF) | (Ear.serial << 16), name="chair_test").start()
+        # a context knows the nodes of one package: the connector needs its own
+        self.connector = ArtheiaContext(str(ROOT / "system/vehicle/package.art"), proto_root=os.environ["CONTRACTS"] + "/proto")
+        self.to_connector = self.connector.probe_external(0x7E57D07F, (os.getpid() & 0xFFFF) | (Ear.serial << 16), name="chair_test_2").start()
         self.pg = PgProbe(self.probe, node_name="chair_test-%d-%d" % (os.getpid(), Ear.serial))
         self.pg.start_keepalive()
         self.sock = socket.socket(socket.AF_TIPC, socket.SOCK_RDM)
@@ -101,7 +107,7 @@ class Ear:
     def close(self):
         """Needed before the next supervisor: it gives out the same addresses again, and a socket left here would take a share
         of what is meant for others."""
-        for f in (self.pg.shutdown, self.probe.stop, self.sock.close):
+        for f in (self.pg.shutdown, self.probe.stop, self.to_connector.stop, self.sock.close):
             try:
                 f()
             except Exception:                        # noqa: BLE001  the supervisor is gone already
@@ -143,6 +149,59 @@ def connect(listen, timeout=25):
             if time.monotonic() - t0 > timeout:
                 raise
             time.sleep(0.3)
+
+
+class Driver:
+    """Rules and planner in one, as simple as can be: straight ahead for so many metres, then stand. It looks at nothing: what
+    stands in the way is the guard's. Ten permissions and ten plans a second, as long as it is not silent. go() is a person's start:
+    a new generation, with which the guard engages. Before the first one the permission is to stand."""
+    HZ, ACCEL, DECEL = 10, 0.5, 0.5
+
+    def __init__(self, ear):
+        self.ear, self.lock, self.silent = ear, threading.Lock(), False
+        self.v = self.length = 0.0
+        self.start, self.epoch, self.seq = None, None, 0
+        self.generation = int(time.monotonic())
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def go(self, v, length):
+        with self.lock:
+            self.v, self.length, self.start = v, length, None
+            self.generation += 1
+
+    def _run(self):
+        while True:
+            time.sleep(1 / self.HZ)
+            pose = self.ear.last("PoseOdom", 0.2)
+            with self.lock:
+                if self.silent or not pose:
+                    continue
+                if self.start is None or self.epoch != pose.epoch:
+                    self.start, self.epoch = (pose.x, pose.y, pose.heading), pose.epoch
+                self._send(pose)
+
+    def _send(self, pose):
+        self.seq += 1
+        x0, y0, h = self.start
+        c, s = math.cos(h), math.sin(h)
+        gone = (pose.x - x0) * c + (pose.y - y0) * s
+        point = lambda t, d, v: dict(t=t, x=x0 + d * c, y=y0 + d * s, heading=h, v=v, w=0.0)      # noqa: E731
+        now = time.monotonic_ns()
+        self.ear.send("system.drive", "DrivePermit", seq=self.seq, t_ns=now, valid_ms=500, generation=self.generation, command=1 if self.length else 0,
+                      reason=10 if self.length else 0, v_max=self.v, room=0.3, has_goal=True, goal_x=x0 + self.length * c, goal_y=y0 + self.length * s)
+        way, stop, dt = [], [], 0.08
+        d, v = gone, max(0.0, pose.v)
+        for i in range(48):
+            way.append(point(i * dt, d, v))
+            v = max(0.0, min(v + self.ACCEL * dt, self.v, math.sqrt(2 * self.DECEL * max(0.0, self.length - d))))
+            d = min(d + v * dt, max(self.length, gone))
+        d, v, dt = gone, max(0.0, pose.v), 0.15
+        for i in range(24):
+            stop.append(point(i * dt, d, v))
+            d, v = d + v * dt, max(0.0, v - self.DECEL * dt)
+        stop[-1]["v"] = 0.0
+        self.ear.send("system.drive", "DrivePlan", seq=self.seq, t_ns=pose.t_ns, epoch=pose.epoch, permit_seq=self.seq, generation=self.generation,
+                      result=1, way=way, stop=stop)
 
 
 class Feeds:

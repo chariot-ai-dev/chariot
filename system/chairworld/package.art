@@ -1,0 +1,61 @@
+// chairworld: a drawn world round the chair, for tests on a PC and on the board. NEVER in the chair's own composition: what it
+// sends is the truth of a drawing (sim_truth), not anything a camera saw. It stands in the place of the perception process.
+//   ChairWorld  follows the chair by PoseOdom and sends the ground map and the tracks as perception would: 15 pictures a second, each
+//               some 55 ms after its capture. The worlds, their people and what must never happen are chariot-workbench's loop/.
+//   With `asks` it is the person, too: it sends the wish to go to the world's goals one after the other.
+package system.chairworld
+
+import system.drive.*
+
+message WorldState {
+    uint32 seq
+    uint64 t_ns
+    string name [max_size:16]
+    bool   anchored                 // the chair's pose is known, and the world stands round the place where it was first seen
+    uint32 epoch                    // the odometry frame it is anchored in
+    double goal_x                   // m, odom: where the chair is to go now
+    double goal_y
+    double goal_heading
+    uint32 leg                      // which of the goals that is, from 0
+    uint32 legs
+    bool   arrived                  // at the last one
+    float  x                        // m, the drawn world's frame: where the chair is in it
+    float  y
+    float  heading
+    uint32 people
+    float  nearest                  // m, outline to the nearest person; 99: nobody
+    float  least                    // the smallest since it was anchored
+    uint32 near                     // how often its own motion brought it nearer to somebody than the owner allows
+    uint32 broken                   // how often anything else happened that never may (loop/src/watch.hh)
+    string what [max_size:16]       // the last of those
+    uint32 maps                     // sent
+    uint32 no_pose                  // pictures not taken, for there was no young pose
+}
+interface senderReceiver WorldFeed {
+    data WorldState state
+}
+
+node atomic ChairWorld {
+    tipc type=0xD07D2A01 instance=0
+    requires_timers
+    reporting = true
+    tag = "ChWd"
+    ports {
+        receiver pose_in   requires PoseOdomFeed
+        receiver permit_in requires DrivePermitFeed
+        receiver plan_in   requires DrivePlanFeed
+        sender   map_out    provides GroundMapFeed
+        sender   tracks_out provides TrackFeed
+        sender   wish_out   provides WishFeed
+        sender   state_out  provides WorldFeed
+    }
+    params {
+        world   : string = "sidewalk"   // loop/README.md names them
+        density : float  = 0.1          // people per m2, in the halls
+        seed    : uint32 = 1
+        look_ms : float  = 55           // from a picture's capture to its map
+        empty_ms: uint32 = 0            // so long after its start every cell is unseen, as in a ground map that has just been made
+        asks    : bool   = false        // it is the person, too
+        shelf   : string = "/chariot.ground_map"
+    }
+}

@@ -5,7 +5,7 @@
 git_override(
     module_name = "chariot_contracts",
     remote = "https://github.com/chariot-ai-dev/chariot-contracts.git",
-    commit = "eda4b67d1723c1d6c4f5f046062a1f7fa3dd1dd3",
+    commit = "eb37c06ff45a1d1268bb5b9d3bdbfb7aa06b28c8",
 )
 
 # source chariot-hmi (component)
@@ -15,39 +15,46 @@ git_override(
     commit = "faa149380712723b7d1b9d9310558368c5e99d96",
 )
 
+# source chariot-intent (component)
+git_override(
+    module_name = "chariot_intent",
+    remote = "https://github.com/chariot-ai-dev/chariot-intent.git",
+    commit = "13d41b08d64ba47640a15052a09bd974b2e055b0",
+)
+
 # source chariot-motion (component)
 git_override(
     module_name = "chariot_motion",
     remote = "https://github.com/chariot-ai-dev/chariot-motion.git",
-    commit = "f2710df7dcf9a5f7471b8516b7850b8c87505fc0",
+    commit = "c49d9e9e953cb0ff7a3d075d5e101f116d68e199",
 )
 
 # source chariot-perception (component)
 git_override(
     module_name = "chariot_perception",
     remote = "https://github.com/chariot-ai-dev/chariot-perception.git",
-    commit = "3a47eda8af1ee196075466197f6ec7a684e05e9b",
+    commit = "d47248d40dd4cc2f64652a54569f796ef37f2cdd",
 )
 
 # source chariot-spatial (component)
 git_override(
     module_name = "chariot_spatial",
     remote = "https://github.com/chariot-ai-dev/chariot-spatial.git",
-    commit = "b7029828fed431a2841344ff7d4e2ead20bddce0",
+    commit = "761776fb53251cf38783417d3c5477ea37b66244",
 )
 
 # source chariot-vehicle (component)
 git_override(
     module_name = "chariot_vehicle",
     remote = "https://github.com/chariot-ai-dev/chariot-vehicle.git",
-    commit = "d52f3a21d285d49d4d6300e42429aa7c65d5925b",
+    commit = "9d0f4cefb5d88a90f448fab968572d112e42e064",
 )
 
 # source chariot-workbench (workbench)
 git_override(
     module_name = "chariot_workbench",
     remote = "https://github.com/chariot-ai-dev/chariot-workbench.git",
-    commit = "030b2bda1a40fd40ae8f405e7939efe0a698f6c1",
+    commit = "057f54fdc1f65dd694606b9b5654d72890d810ee",
 )
 
 # source theia (platform)

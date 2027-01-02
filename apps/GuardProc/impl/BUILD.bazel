@@ -34,7 +34,7 @@ cc_library(
         "-fPIC",
     ],
     deps = [
-        "//apps/MotionProc/lib:chair_lib",
+        "//apps/GuardProc/lib:chair_lib",
         "//lib/rights",
     ],
 )

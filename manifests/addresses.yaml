@@ -8,9 +8,16 @@ addresses:
   - {type: 0xD07D2701, node: WcTraj, package: system.wc, owner: chariot-motion}
   - {type: 0xD07D2702, node: WcCtrl, package: system.wc, owner: chariot-motion}
   - {type: 0xD07D2703, node: WcArbiter, package: system.wc, owner: chariot-motion}
+  - {type: 0xD07D2710, node: ChairGuard, package: system.guard, owner: chariot-motion}
+  - {type: 0xD07D2711, node: ChairPlanner, package: system.planner, owner: chariot-motion}
   - {type: 0xD07D2801, node: CamCtrl, package: system.camingest, owner: chariot-perception}
   - {type: 0xD07D2802, node: CamSource, package: system.camingest, owner: chariot-perception}
   - {type: 0xD07D2803, node: CamCheck, package: system.camingest, owner: chariot-perception}
+  - {type: 0xD07D2804, node: CamViews, package: system.camingest, owner: chariot-perception}   # PC only
   - {type: 0xD07D2901, node: SprMeteor, package: system.meteor, owner: chariot-perception}
+  - {type: 0xD07D2902, node: GroundMapper, package: system.groundmap, owner: chariot-perception}
   - {type: 0xD07D2903, node: SprScene, package: system.spr_scene, owner: chariot-perception}
+  - {type: 0xD07D2904, node: NetProbe, package: system.meteor, owner: chariot-perception}      # PC only
+  - {type: 0xD07D2A01, node: ChairWorld, package: system.chairworld, owner: chariot}
+  - {type: 0xD07D2B01, node: ChairRules, package: system.rules, owner: chariot-intent}
 reserved: []

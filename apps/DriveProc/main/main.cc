@@ -5,9 +5,8 @@
 // Regenerated on every gen-fc run. User code lives in
 // impl/<Node>_handlers.cc (one per node).
 
-#include "src/lib/WcArbiter.hh"   // imported package node — links via bazel dep
-#include "src/lib/WcCtrl.hh"   // imported package node — links via bazel dep
-#include "src/lib/WcTraj.hh"   // imported package node — links via bazel dep
+#include "src/planner/lib/ChairPlanner.hh"   // imported package node — links via bazel dep
+#include "src/rules/lib/ChairRules.hh"   // imported package node — links via bazel dep
 
 #include "lib/Log.hh"    // per-node MakeContextLogger(tag) — tagged + $THEIA_LOGGER sink
 #include "TimerService.hh"
@@ -107,25 +106,25 @@ int main(int argc, char** argv) {
     std::vector<std::unique_ptr<::theia::runtime::HeartbeatPublisher>> heartbeats;
 
 
-    ara::wc::WcArbiter wc_arbiter;
-    // RUNTIME NODE IDENTITY = the PROTOTYPE name ("wc_arbiter") — the name the
+    ara::planner::ChairPlanner chair_planner;
+    // RUNTIME NODE IDENTITY = the PROTOTYPE name ("chair_planner") — the name the
     // manifest/supervisor domain uses everywhere (executor.json art_nodes, the
     // --tipc arg keys, config/<proc>.json `nodes` sections, `tdb ps` rows). For a
-    // LOCAL node this equals ara::wc::WcArbiter::kNodeName; for an IMPORTED package node it
+    // LOCAL node this equals ara::planner::ChairPlanner::kNodeName; for an IMPORTED package node it
     // does NOT (the package lib is compiled without a composition, so its
     // kNodeName is the snake'd node TYPE, not this composition's prototype name).
     // Keying main's identity calls on kNodeName would make an imported node's
     // --tipc lookup MISS (silent fallback to the compiled address) and its params
     // section unmatched (silent defaults) — so use the prototype name.
-    // Per-node logger: tagged [#wc_arbiter] (matches `tdb ps`), sink chosen by
+    // Per-node logger: tagged [#chair_planner] (matches `tdb ps`), sink chosen by
     // $THEIA_LOGGER. Installed BEFORE start() so do_start/init log through it. The
     // FIRST node's logger also backs process_logger() — the ConfigureLogLevel-push
     // fallback target + any process_logger() caller.
     {
-        auto wc_arbiter_log = MakeContextLogger("wc_arbiter");
-        wc_arbiter_log->set_level(boot_level);
-        ::theia::runtime::set_process_logger(wc_arbiter_log);
-        wc_arbiter.set_logger(std::move(wc_arbiter_log));
+        auto chair_planner_log = MakeContextLogger("chair_planner");
+        chair_planner_log->set_level(boot_level);
+        ::theia::runtime::set_process_logger(chair_planner_log);
+        chair_planner.set_logger(std::move(chair_planner_log));
     }
     // Resolve this node's TIPC address from the --tipc arg the supervisor built
     // from executor.json (per node, instance machine-shifted), so the BINARY is
@@ -134,17 +133,17 @@ int main(int argc, char** argv) {
     // start() so the node's init() — which runs on the node thread right after
     // start() — sees its own instance via tipc_instance() (a clone that keys its
     // per-instance config in init() would otherwise race and read 0).
-    uint32_t wc_arbiter_type, wc_arbiter_inst;
-    ::theia::runtime::resolve_node_tipc("wc_arbiter",
-        ara::wc::WcArbiter::kTipcType, ara::wc::WcArbiter::kTipcInstance,
-        wc_arbiter_type, wc_arbiter_inst);
+    uint32_t chair_planner_type, chair_planner_inst;
+    ::theia::runtime::resolve_node_tipc("chair_planner",
+        ara::planner::ChairPlanner::kTipcType, ara::planner::ChairPlanner::kTipcInstance,
+        chair_planner_type, chair_planner_inst);
     // set_tipc_instance() is a GenServer/GenStateM method — only atomic + statem
     // nodes have it. A `node runnable` (GenRunnable) resolves its own instance in
     // do_start via resolve_node_tipc; a `node prebuilt` (also a GenRunnable
     // subclass, wrapping a 3rd-party child) likewise has no such method. Emit the
     // call ONLY for gen_server/statem nodes so init() sees its instance before
     // start(); a runnable/prebuilt would fail to compile (no member).
-    wc_arbiter.set_tipc_instance(wc_arbiter_inst);
+    chair_planner.set_tipc_instance(chair_planner_inst);
     // Generic node params (read via the static-deploy ParamsConfig, overridable
     // per-rig in config/<fc>.json under this node's section — same mechanism as
     // tsync's prebuilt `enabled`):
@@ -152,8 +151,8 @@ int main(int argc, char** argv) {
     //                     start, freeing its TIPC slot (e.g. a probe replaces it).
     //   start_delay_ms   (default 0)     — deterministic intra-executable ordering.
     // A node section may be absent entirely → all defaults apply (start normally).
-    const auto wc_arbiter_params =
-        ::theia::runtime::get_config().node("wc_arbiter");
+    const auto chair_planner_params =
+        ::theia::runtime::get_config().node("chair_planner");
     // Boot gate — recomputed identically in the START pass below (cheap param
     // read). PASS 1 (here): wire the mux (bind_node + register_* + pg_attach)
     // BEFORE config_mux.start() and BEFORE the node thread runs. PASS 2 (after
@@ -161,34 +160,32 @@ int main(int argc, char** argv) {
     // BLOCKING CALL to the supervisor's PG allocator) gets its reply pumped. If
     // start() ran here (before config_mux.start()), a pg_join in init() would
     // deadlock, the node would never beat, and the watchdog would SIGTERM it.
-    const bool wc_arbiter_enabled = wc_arbiter_params.boolean("enabled", true);
-    if (!wc_arbiter_enabled) {
-        wc_arbiter.log().info("node disabled (params.enabled=false) — not "
+    const bool chair_planner_enabled = chair_planner_params.boolean("enabled", true);
+    if (!chair_planner_enabled) {
+        chair_planner.log().info("node disabled (params.enabled=false) — not "
             "started; its TIPC address is free for a test/probe to bind");
     } else {
 
-    if (auto* wc_arbiter_cfg = config_mux.bind_node(
-            wc_arbiter, wc_arbiter_type,
-            wc_arbiter_inst)) {
+    if (auto* chair_planner_cfg = config_mux.bind_node(
+            chair_planner, chair_planner_type,
+            chair_planner_inst)) {
         // Config-service edge — REPORTING-ONLY (a non-reporting node
         // gets no supervisor control pushes). Kept distinct from the
         // pg/receiver demux below, which every consumer needs.
         config_mux.register_cast<platform_runtime_LogLevelPush>(
-            wc_arbiter_cfg, wc_arbiter);
+            chair_planner_cfg, chair_planner);
         // Trace control (#403): supervisor pushes TraceControlPush to flip
         // this node's Tracer kind filter — same path as LogLevelPush.
         config_mux.register_cast<platform_runtime_TraceControlPush>(
-            wc_arbiter_cfg, wc_arbiter);
+            chair_planner_cfg, chair_planner);
         // Receiver ports (#387): register the node's declared inbound
         // types so a real peer — or a robot-test inject via services/com
         // — lands on the same handle_call / handle_cast path. clientServer
         // ops → register_call; senderReceiver `in` data → register_cast.
-        config_mux.register_call<ara::wc::WcRequest, ara::wc::WcReply>(
-            wc_arbiter_cfg, wc_arbiter);
-        config_mux.register_cast<ara::wc::WcProposal>(wc_arbiter_cfg, wc_arbiter);
-        config_mux.register_cast<ara::wc::MavHealth>(wc_arbiter_cfg, wc_arbiter);
-        config_mux.register_cast<ara::wc::MavState>(wc_arbiter_cfg, wc_arbiter);
-        config_mux.register_cast<ara::wc::MavEvent>(wc_arbiter_cfg, wc_arbiter);
+        config_mux.register_cast<ara::planner::PoseOdom>(chair_planner_cfg, chair_planner);
+        config_mux.register_cast<ara::planner::GroundMapHeader>(chair_planner_cfg, chair_planner);
+        config_mux.register_cast<ara::planner::TrackSet>(chair_planner_cfg, chair_planner);
+        config_mux.register_cast<ara::planner::DrivePermit>(chair_planner_cfg, chair_planner);
         // ---- process groups (pg): MANUAL pub/sub control (OTP pg shape) ----
         // The node OWNS its membership: pg_join<T>() to CONSUME a group,
         // pg_watch<T>()/broadcast_*() to PRODUCE, pg_leave<T>() to stop — from its
@@ -197,34 +194,34 @@ int main(int argc, char** argv) {
         // supervisor's PgMembership pushes route into handle_cast) and pass its
         // BOUND ADDRESS as the watcher address — where the supervisor casts
         // PgMembership when this node pg_watch'es a group it produces to.
-        wc_arbiter.pg_attach("wc_arbiter", wc_arbiter_cfg,
-                                wc_arbiter_type, wc_arbiter_inst);
+        chair_planner.pg_attach("chair_planner", chair_planner_cfg,
+                                chair_planner_type, chair_planner_inst);
     } else {
-        wc_arbiter.log().warn("mux bind failed; pg/receiver frames + "
+        chair_planner.log().warn("mux bind failed; pg/receiver frames + "
                                  "live control pushes will not be delivered");
     }
 
 
-    }  // end if (wc_arbiter_enabled) — PASS 1 (mux wiring)
+    }  // end if (chair_planner_enabled) — PASS 1 (mux wiring)
 
-    ara::wc::WcCtrl wc_ctrl;
-    // RUNTIME NODE IDENTITY = the PROTOTYPE name ("wc_ctrl") — the name the
+    ara::rules::ChairRules chair_rules;
+    // RUNTIME NODE IDENTITY = the PROTOTYPE name ("chair_rules") — the name the
     // manifest/supervisor domain uses everywhere (executor.json art_nodes, the
     // --tipc arg keys, config/<proc>.json `nodes` sections, `tdb ps` rows). For a
-    // LOCAL node this equals ara::wc::WcCtrl::kNodeName; for an IMPORTED package node it
+    // LOCAL node this equals ara::rules::ChairRules::kNodeName; for an IMPORTED package node it
     // does NOT (the package lib is compiled without a composition, so its
     // kNodeName is the snake'd node TYPE, not this composition's prototype name).
     // Keying main's identity calls on kNodeName would make an imported node's
     // --tipc lookup MISS (silent fallback to the compiled address) and its params
     // section unmatched (silent defaults) — so use the prototype name.
-    // Per-node logger: tagged [#wc_ctrl] (matches `tdb ps`), sink chosen by
+    // Per-node logger: tagged [#chair_rules] (matches `tdb ps`), sink chosen by
     // $THEIA_LOGGER. Installed BEFORE start() so do_start/init log through it. The
     // FIRST node's logger also backs process_logger() — the ConfigureLogLevel-push
     // fallback target + any process_logger() caller.
     {
-        auto wc_ctrl_log = MakeContextLogger("wc_ctrl");
-        wc_ctrl_log->set_level(boot_level);
-        wc_ctrl.set_logger(std::move(wc_ctrl_log));
+        auto chair_rules_log = MakeContextLogger("chair_rules");
+        chair_rules_log->set_level(boot_level);
+        chair_rules.set_logger(std::move(chair_rules_log));
     }
     // Resolve this node's TIPC address from the --tipc arg the supervisor built
     // from executor.json (per node, instance machine-shifted), so the BINARY is
@@ -233,17 +230,17 @@ int main(int argc, char** argv) {
     // start() so the node's init() — which runs on the node thread right after
     // start() — sees its own instance via tipc_instance() (a clone that keys its
     // per-instance config in init() would otherwise race and read 0).
-    uint32_t wc_ctrl_type, wc_ctrl_inst;
-    ::theia::runtime::resolve_node_tipc("wc_ctrl",
-        ara::wc::WcCtrl::kTipcType, ara::wc::WcCtrl::kTipcInstance,
-        wc_ctrl_type, wc_ctrl_inst);
+    uint32_t chair_rules_type, chair_rules_inst;
+    ::theia::runtime::resolve_node_tipc("chair_rules",
+        ara::rules::ChairRules::kTipcType, ara::rules::ChairRules::kTipcInstance,
+        chair_rules_type, chair_rules_inst);
     // set_tipc_instance() is a GenServer/GenStateM method — only atomic + statem
     // nodes have it. A `node runnable` (GenRunnable) resolves its own instance in
     // do_start via resolve_node_tipc; a `node prebuilt` (also a GenRunnable
     // subclass, wrapping a 3rd-party child) likewise has no such method. Emit the
     // call ONLY for gen_server/statem nodes so init() sees its instance before
     // start(); a runnable/prebuilt would fail to compile (no member).
-    wc_ctrl.set_tipc_instance(wc_ctrl_inst);
+    chair_rules.set_tipc_instance(chair_rules_inst);
     // Generic node params (read via the static-deploy ParamsConfig, overridable
     // per-rig in config/<fc>.json under this node's section — same mechanism as
     // tsync's prebuilt `enabled`):
@@ -251,8 +248,8 @@ int main(int argc, char** argv) {
     //                     start, freeing its TIPC slot (e.g. a probe replaces it).
     //   start_delay_ms   (default 0)     — deterministic intra-executable ordering.
     // A node section may be absent entirely → all defaults apply (start normally).
-    const auto wc_ctrl_params =
-        ::theia::runtime::get_config().node("wc_ctrl");
+    const auto chair_rules_params =
+        ::theia::runtime::get_config().node("chair_rules");
     // Boot gate — recomputed identically in the START pass below (cheap param
     // read). PASS 1 (here): wire the mux (bind_node + register_* + pg_attach)
     // BEFORE config_mux.start() and BEFORE the node thread runs. PASS 2 (after
@@ -260,30 +257,35 @@ int main(int argc, char** argv) {
     // BLOCKING CALL to the supervisor's PG allocator) gets its reply pumped. If
     // start() ran here (before config_mux.start()), a pg_join in init() would
     // deadlock, the node would never beat, and the watchdog would SIGTERM it.
-    const bool wc_ctrl_enabled = wc_ctrl_params.boolean("enabled", true);
-    if (!wc_ctrl_enabled) {
-        wc_ctrl.log().info("node disabled (params.enabled=false) — not "
+    const bool chair_rules_enabled = chair_rules_params.boolean("enabled", true);
+    if (!chair_rules_enabled) {
+        chair_rules.log().info("node disabled (params.enabled=false) — not "
             "started; its TIPC address is free for a test/probe to bind");
     } else {
 
-    if (auto* wc_ctrl_cfg = config_mux.bind_node(
-            wc_ctrl, wc_ctrl_type,
-            wc_ctrl_inst)) {
+    if (auto* chair_rules_cfg = config_mux.bind_node(
+            chair_rules, chair_rules_type,
+            chair_rules_inst)) {
         // Config-service edge — REPORTING-ONLY (a non-reporting node
         // gets no supervisor control pushes). Kept distinct from the
         // pg/receiver demux below, which every consumer needs.
         config_mux.register_cast<platform_runtime_LogLevelPush>(
-            wc_ctrl_cfg, wc_ctrl);
+            chair_rules_cfg, chair_rules);
         // Trace control (#403): supervisor pushes TraceControlPush to flip
         // this node's Tracer kind filter — same path as LogLevelPush.
         config_mux.register_cast<platform_runtime_TraceControlPush>(
-            wc_ctrl_cfg, wc_ctrl);
+            chair_rules_cfg, chair_rules);
         // Receiver ports (#387): register the node's declared inbound
         // types so a real peer — or a robot-test inject via services/com
         // — lands on the same handle_call / handle_cast path. clientServer
         // ops → register_call; senderReceiver `in` data → register_cast.
-        config_mux.register_cast<ara::wc::EgoState>(wc_ctrl_cfg, wc_ctrl);
-        config_mux.register_cast<ara::wc::Trajectory>(wc_ctrl_cfg, wc_ctrl);
+        config_mux.register_cast<ara::rules::PoseOdom>(chair_rules_cfg, chair_rules);
+        config_mux.register_cast<ara::rules::GroundMapHeader>(chair_rules_cfg, chair_rules);
+        config_mux.register_cast<ara::rules::TrackSet>(chair_rules_cfg, chair_rules);
+        config_mux.register_cast<ara::rules::NearSet>(chair_rules_cfg, chair_rules);
+        config_mux.register_cast<ara::rules::StickState>(chair_rules_cfg, chair_rules);
+        config_mux.register_cast<ara::rules::Wish>(chair_rules_cfg, chair_rules);
+        config_mux.register_cast<ara::rules::DrivePlan>(chair_rules_cfg, chair_rules);
         // ---- process groups (pg): MANUAL pub/sub control (OTP pg shape) ----
         // The node OWNS its membership: pg_join<T>() to CONSUME a group,
         // pg_watch<T>()/broadcast_*() to PRODUCE, pg_leave<T>() to stop — from its
@@ -292,114 +294,15 @@ int main(int argc, char** argv) {
         // supervisor's PgMembership pushes route into handle_cast) and pass its
         // BOUND ADDRESS as the watcher address — where the supervisor casts
         // PgMembership when this node pg_watch'es a group it produces to.
-        wc_ctrl.pg_attach("wc_ctrl", wc_ctrl_cfg,
-                                wc_ctrl_type, wc_ctrl_inst);
+        chair_rules.pg_attach("chair_rules", chair_rules_cfg,
+                                chair_rules_type, chair_rules_inst);
     } else {
-        wc_ctrl.log().warn("mux bind failed; pg/receiver frames + "
+        chair_rules.log().warn("mux bind failed; pg/receiver frames + "
                                  "live control pushes will not be delivered");
     }
 
 
-    }  // end if (wc_ctrl_enabled) — PASS 1 (mux wiring)
-
-    ara::wc::WcTraj wc_traj;
-    // RUNTIME NODE IDENTITY = the PROTOTYPE name ("wc_traj") — the name the
-    // manifest/supervisor domain uses everywhere (executor.json art_nodes, the
-    // --tipc arg keys, config/<proc>.json `nodes` sections, `tdb ps` rows). For a
-    // LOCAL node this equals ara::wc::WcTraj::kNodeName; for an IMPORTED package node it
-    // does NOT (the package lib is compiled without a composition, so its
-    // kNodeName is the snake'd node TYPE, not this composition's prototype name).
-    // Keying main's identity calls on kNodeName would make an imported node's
-    // --tipc lookup MISS (silent fallback to the compiled address) and its params
-    // section unmatched (silent defaults) — so use the prototype name.
-    // Per-node logger: tagged [#wc_traj] (matches `tdb ps`), sink chosen by
-    // $THEIA_LOGGER. Installed BEFORE start() so do_start/init log through it. The
-    // FIRST node's logger also backs process_logger() — the ConfigureLogLevel-push
-    // fallback target + any process_logger() caller.
-    {
-        auto wc_traj_log = MakeContextLogger("wc_traj");
-        wc_traj_log->set_level(boot_level);
-        wc_traj.set_logger(std::move(wc_traj_log));
-    }
-    // Resolve this node's TIPC address from the --tipc arg the supervisor built
-    // from executor.json (per node, instance machine-shifted), so the BINARY is
-    // address-agnostic — same binary on every machine. Falls back to the compiled
-    // kTipcType/kTipcInstance (the .art instance) for a standalone run. Done BEFORE
-    // start() so the node's init() — which runs on the node thread right after
-    // start() — sees its own instance via tipc_instance() (a clone that keys its
-    // per-instance config in init() would otherwise race and read 0).
-    uint32_t wc_traj_type, wc_traj_inst;
-    ::theia::runtime::resolve_node_tipc("wc_traj",
-        ara::wc::WcTraj::kTipcType, ara::wc::WcTraj::kTipcInstance,
-        wc_traj_type, wc_traj_inst);
-    // set_tipc_instance() is a GenServer/GenStateM method — only atomic + statem
-    // nodes have it. A `node runnable` (GenRunnable) resolves its own instance in
-    // do_start via resolve_node_tipc; a `node prebuilt` (also a GenRunnable
-    // subclass, wrapping a 3rd-party child) likewise has no such method. Emit the
-    // call ONLY for gen_server/statem nodes so init() sees its instance before
-    // start(); a runnable/prebuilt would fail to compile (no member).
-    wc_traj.set_tipc_instance(wc_traj_inst);
-    // Generic node params (read via the static-deploy ParamsConfig, overridable
-    // per-rig in config/<fc>.json under this node's section — same mechanism as
-    // tsync's prebuilt `enabled`):
-    //   enabled          (default true)  — boot gate; a disabled node does NOT
-    //                     start, freeing its TIPC slot (e.g. a probe replaces it).
-    //   start_delay_ms   (default 0)     — deterministic intra-executable ordering.
-    // A node section may be absent entirely → all defaults apply (start normally).
-    const auto wc_traj_params =
-        ::theia::runtime::get_config().node("wc_traj");
-    // Boot gate — recomputed identically in the START pass below (cheap param
-    // read). PASS 1 (here): wire the mux (bind_node + register_* + pg_attach)
-    // BEFORE config_mux.start() and BEFORE the node thread runs. PASS 2 (after
-    // the mux is pumping): node.start() — so init()'s OWN pg_join/pg_watch (a
-    // BLOCKING CALL to the supervisor's PG allocator) gets its reply pumped. If
-    // start() ran here (before config_mux.start()), a pg_join in init() would
-    // deadlock, the node would never beat, and the watchdog would SIGTERM it.
-    const bool wc_traj_enabled = wc_traj_params.boolean("enabled", true);
-    if (!wc_traj_enabled) {
-        wc_traj.log().info("node disabled (params.enabled=false) — not "
-            "started; its TIPC address is free for a test/probe to bind");
-    } else {
-
-    if (auto* wc_traj_cfg = config_mux.bind_node(
-            wc_traj, wc_traj_type,
-            wc_traj_inst)) {
-        // Config-service edge — REPORTING-ONLY (a non-reporting node
-        // gets no supervisor control pushes). Kept distinct from the
-        // pg/receiver demux below, which every consumer needs.
-        config_mux.register_cast<platform_runtime_LogLevelPush>(
-            wc_traj_cfg, wc_traj);
-        // Trace control (#403): supervisor pushes TraceControlPush to flip
-        // this node's Tracer kind filter — same path as LogLevelPush.
-        config_mux.register_cast<platform_runtime_TraceControlPush>(
-            wc_traj_cfg, wc_traj);
-        // Receiver ports (#387): register the node's declared inbound
-        // types so a real peer — or a robot-test inject via services/com
-        // — lands on the same handle_call / handle_cast path. clientServer
-        // ops → register_call; senderReceiver `in` data → register_cast.
-        config_mux.register_call<ara::wc::WcTrajCmd, ara::wc::WcTrajStatus>(
-            wc_traj_cfg, wc_traj);
-        config_mux.register_call<ara::wc::WcEmpty, ara::wc::WcTrajStatus>(
-            wc_traj_cfg, wc_traj);
-        config_mux.register_cast<ara::wc::EgoState>(wc_traj_cfg, wc_traj);
-        config_mux.register_cast<ara::wc::SprFrameHeader>(wc_traj_cfg, wc_traj);
-        // ---- process groups (pg): MANUAL pub/sub control (OTP pg shape) ----
-        // The node OWNS its membership: pg_join<T>() to CONSUME a group,
-        // pg_watch<T>()/broadcast_*() to PRODUCE, pg_leave<T>() to stop — from its
-        // OWN logic (init()/handlers), never automatically here. We ATTACH the
-        // node's PgClient to its demux binding (so a joined group's frames + the
-        // supervisor's PgMembership pushes route into handle_cast) and pass its
-        // BOUND ADDRESS as the watcher address — where the supervisor casts
-        // PgMembership when this node pg_watch'es a group it produces to.
-        wc_traj.pg_attach("wc_traj", wc_traj_cfg,
-                                wc_traj_type, wc_traj_inst);
-    } else {
-        wc_traj.log().warn("mux bind failed; pg/receiver frames + "
-                                 "live control pushes will not be delivered");
-    }
-
-
-    }  // end if (wc_traj_enabled) — PASS 1 (mux wiring)
+    }  // end if (chair_rules_enabled) — PASS 1 (mux wiring)
 
 
     // A second process at an address that is served: end here, before any node runs. The
@@ -414,120 +317,81 @@ int main(int argc, char** argv) {
 
     // PASS 2 — start the node thread (runs init()/1) now that the mux pumps,
     // then apply post-start settings (affinity) + the liveness heartbeat.
-    if (wc_arbiter_params.boolean("enabled", true)) {
-    if (auto wc_arbiter_delay = wc_arbiter_params.u32("start_delay_ms", 0))
-        std::this_thread::sleep_for(std::chrono::milliseconds(wc_arbiter_delay));
-    wc_arbiter.start();
+    if (chair_planner_params.boolean("enabled", true)) {
+    if (auto chair_planner_delay = chair_planner_params.u32("start_delay_ms", 0))
+        std::this_thread::sleep_for(std::chrono::milliseconds(chair_planner_delay));
+    chair_planner.start();
     {
         char _tipc[64];
         std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
-                      wc_arbiter_type, wc_arbiter_inst);
-        wc_arbiter.log().info(_tipc);
+                      chair_planner_type, chair_planner_inst);
+        chair_planner.log().info(_tipc);
     }
     // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG. Applied AFTER
     // start() — the thread exists now. No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(wc_arbiter.native_handle(),
-        "wc_arbiter", std::getenv("THEIA_NODE_CFG"));
+    ::theia::runtime::apply_node_affinity(chair_planner.native_handle(),
+        "chair_planner", std::getenv("THEIA_NODE_CFG"));
 
     // Liveness beat to the supervisor watchdog (#PHM). A reporting node must beat
     // or the watchdog SIGTERMs it after K missed deadlines. One publisher per
     // node, own timer thread; 1s default matches the supervisor's check cadence.
     {
-        auto wc_arbiter_hb = std::make_unique<
-            ::theia::runtime::HeartbeatPublisher>("wc_arbiter");
+        auto chair_planner_hb = std::make_unique<
+            ::theia::runtime::HeartbeatPublisher>("chair_planner");
         // The beat also says how long the current handler has been running. With
         // `handler_limit_ms` in this node's config section the supervisor restarts
         // the process when one runs longer; without it (0) it only warns.
-        wc_arbiter_hb->watch_handler([&wc_arbiter] { return wc_arbiter.handler_busy_ms(); },
-            ::theia::runtime::get_config().node("wc_arbiter").u32("handler_limit_ms", 0));
-        if (wc_arbiter_hb->open()) {
-            wc_arbiter_hb->start(/*period_ms=*/1000);
-            heartbeats.push_back(std::move(wc_arbiter_hb));
+        chair_planner_hb->watch_handler([&chair_planner] { return chair_planner.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("chair_planner").u32("handler_limit_ms", 0));
+        if (chair_planner_hb->open()) {
+            chair_planner_hb->start(/*period_ms=*/1000);
+            heartbeats.push_back(std::move(chair_planner_hb));
         } else {
-            wc_arbiter.log().warn("heartbeat publisher open failed; "
+            chair_planner.log().warn("heartbeat publisher open failed; "
                                      "supervisor watchdog will not see beats");
         }
     }
 
-    }  // end if (wc_arbiter_enabled) — PASS 2 (start + heartbeat)
+    }  // end if (chair_planner_enabled) — PASS 2 (start + heartbeat)
 
     // PASS 2 — start the node thread (runs init()/1) now that the mux pumps,
     // then apply post-start settings (affinity) + the liveness heartbeat.
-    if (wc_ctrl_params.boolean("enabled", true)) {
-    if (auto wc_ctrl_delay = wc_ctrl_params.u32("start_delay_ms", 0))
-        std::this_thread::sleep_for(std::chrono::milliseconds(wc_ctrl_delay));
-    wc_ctrl.start();
+    if (chair_rules_params.boolean("enabled", true)) {
+    if (auto chair_rules_delay = chair_rules_params.u32("start_delay_ms", 0))
+        std::this_thread::sleep_for(std::chrono::milliseconds(chair_rules_delay));
+    chair_rules.start();
     {
         char _tipc[64];
         std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
-                      wc_ctrl_type, wc_ctrl_inst);
-        wc_ctrl.log().info(_tipc);
+                      chair_rules_type, chair_rules_inst);
+        chair_rules.log().info(_tipc);
     }
     // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG. Applied AFTER
     // start() — the thread exists now. No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(wc_ctrl.native_handle(),
-        "wc_ctrl", std::getenv("THEIA_NODE_CFG"));
+    ::theia::runtime::apply_node_affinity(chair_rules.native_handle(),
+        "chair_rules", std::getenv("THEIA_NODE_CFG"));
 
     // Liveness beat to the supervisor watchdog (#PHM). A reporting node must beat
     // or the watchdog SIGTERMs it after K missed deadlines. One publisher per
     // node, own timer thread; 1s default matches the supervisor's check cadence.
     {
-        auto wc_ctrl_hb = std::make_unique<
-            ::theia::runtime::HeartbeatPublisher>("wc_ctrl");
+        auto chair_rules_hb = std::make_unique<
+            ::theia::runtime::HeartbeatPublisher>("chair_rules");
         // The beat also says how long the current handler has been running. With
         // `handler_limit_ms` in this node's config section the supervisor restarts
         // the process when one runs longer; without it (0) it only warns.
-        wc_ctrl_hb->watch_handler([&wc_ctrl] { return wc_ctrl.handler_busy_ms(); },
-            ::theia::runtime::get_config().node("wc_ctrl").u32("handler_limit_ms", 0));
-        if (wc_ctrl_hb->open()) {
-            wc_ctrl_hb->start(/*period_ms=*/1000);
-            heartbeats.push_back(std::move(wc_ctrl_hb));
+        chair_rules_hb->watch_handler([&chair_rules] { return chair_rules.handler_busy_ms(); },
+            ::theia::runtime::get_config().node("chair_rules").u32("handler_limit_ms", 0));
+        if (chair_rules_hb->open()) {
+            chair_rules_hb->start(/*period_ms=*/1000);
+            heartbeats.push_back(std::move(chair_rules_hb));
         } else {
-            wc_ctrl.log().warn("heartbeat publisher open failed; "
+            chair_rules.log().warn("heartbeat publisher open failed; "
                                      "supervisor watchdog will not see beats");
         }
     }
 
-    }  // end if (wc_ctrl_enabled) — PASS 2 (start + heartbeat)
-
-    // PASS 2 — start the node thread (runs init()/1) now that the mux pumps,
-    // then apply post-start settings (affinity) + the liveness heartbeat.
-    if (wc_traj_params.boolean("enabled", true)) {
-    if (auto wc_traj_delay = wc_traj_params.u32("start_delay_ms", 0))
-        std::this_thread::sleep_for(std::chrono::milliseconds(wc_traj_delay));
-    wc_traj.start();
-    {
-        char _tipc[64];
-        std::snprintf(_tipc, sizeof(_tipc), "up — TIPC type=0x%x instance=%u",
-                      wc_traj_type, wc_traj_inst);
-        wc_traj.log().info(_tipc);
-    }
-    // Per-node CPU affinity + scheduler from $THEIA_NODE_CFG. Applied AFTER
-    // start() — the thread exists now. No-op when unset; soft-fails on EPERM.
-    ::theia::runtime::apply_node_affinity(wc_traj.native_handle(),
-        "wc_traj", std::getenv("THEIA_NODE_CFG"));
-
-    // Liveness beat to the supervisor watchdog (#PHM). A reporting node must beat
-    // or the watchdog SIGTERMs it after K missed deadlines. One publisher per
-    // node, own timer thread; 1s default matches the supervisor's check cadence.
-    {
-        auto wc_traj_hb = std::make_unique<
-            ::theia::runtime::HeartbeatPublisher>("wc_traj");
-        // The beat also says how long the current handler has been running. With
-        // `handler_limit_ms` in this node's config section the supervisor restarts
-        // the process when one runs longer; without it (0) it only warns.
-        wc_traj_hb->watch_handler([&wc_traj] { return wc_traj.handler_busy_ms(); },
-            ::theia::runtime::get_config().node("wc_traj").u32("handler_limit_ms", 0));
-        if (wc_traj_hb->open()) {
-            wc_traj_hb->start(/*period_ms=*/1000);
-            heartbeats.push_back(std::move(wc_traj_hb));
-        } else {
-            wc_traj.log().warn("heartbeat publisher open failed; "
-                                     "supervisor watchdog will not see beats");
-        }
-    }
-
-    }  // end if (wc_traj_enabled) — PASS 2 (start + heartbeat)
+    }  // end if (chair_rules_enabled) — PASS 2 (start + heartbeat)
 
 
     while (g_running.load()) {
@@ -538,11 +402,9 @@ int main(int argc, char** argv) {
     config_mux.stop();
 
 
-    wc_arbiter.stop("signal");
+    chair_planner.stop("signal");
 
-    wc_ctrl.stop("signal");
-
-    wc_traj.stop("signal");
+    chair_rules.stop("signal");
 
     // `timers` is destroyed after the nodes: a timer due in between would post to one that is gone.
     timers.stop();

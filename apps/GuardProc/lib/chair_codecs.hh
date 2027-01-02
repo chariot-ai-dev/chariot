@@ -26,13 +26,61 @@
 #include "RemoteCodec.hh"   // THEIA_DECLARE_REMOTE_CODEC
 #include "system/chair/chair.pb.h"
 
+#include "system/drive/drive.pb.h"
 #include "system/wc/wc.pb.h"
+#include "system/guard/guard.pb.h"
 #include "system/mavlink/mavlink.pb.h"
-#include "system/contracts/contracts.pb.h"
-#include "system/spr/spr.pb.h"
 
 
 
+#ifndef THEIA_CODEC_system_drive_PoseOdom
+#define THEIA_CODEC_system_drive_PoseOdom
+THEIA_DECLARE_REMOTE_CODEC(system_drive_PoseOdom)
+#endif
+#ifndef THEIA_CODEC_system_drive_GroundMapHeader
+#define THEIA_CODEC_system_drive_GroundMapHeader
+THEIA_DECLARE_REMOTE_CODEC(system_drive_GroundMapHeader)
+#endif
+#ifndef THEIA_CODEC_system_drive_TrackSet
+#define THEIA_CODEC_system_drive_TrackSet
+THEIA_DECLARE_REMOTE_CODEC(system_drive_TrackSet)
+#endif
+#ifndef THEIA_CODEC_system_drive_NearSet
+#define THEIA_CODEC_system_drive_NearSet
+THEIA_DECLARE_REMOTE_CODEC(system_drive_NearSet)
+#endif
+#ifndef THEIA_CODEC_system_drive_StickState
+#define THEIA_CODEC_system_drive_StickState
+THEIA_DECLARE_REMOTE_CODEC(system_drive_StickState)
+#endif
+#ifndef THEIA_CODEC_system_drive_DrivePlan
+#define THEIA_CODEC_system_drive_DrivePlan
+THEIA_DECLARE_REMOTE_CODEC(system_drive_DrivePlan)
+#endif
+#ifndef THEIA_CODEC_system_drive_DrivePermit
+#define THEIA_CODEC_system_drive_DrivePermit
+THEIA_DECLARE_REMOTE_CODEC(system_drive_DrivePermit)
+#endif
+#ifndef THEIA_CODEC_system_wc_WcModeState
+#define THEIA_CODEC_system_wc_WcModeState
+THEIA_DECLARE_REMOTE_CODEC(system_wc_WcModeState)
+#endif
+#ifndef THEIA_CODEC_system_wc_WcRequestCast
+#define THEIA_CODEC_system_wc_WcRequestCast
+THEIA_DECLARE_REMOTE_CODEC(system_wc_WcRequestCast)
+#endif
+#ifndef THEIA_CODEC_system_wc_WcProposal
+#define THEIA_CODEC_system_wc_WcProposal
+THEIA_DECLARE_REMOTE_CODEC(system_wc_WcProposal)
+#endif
+#ifndef THEIA_CODEC_system_drive_CheckState
+#define THEIA_CODEC_system_drive_CheckState
+THEIA_DECLARE_REMOTE_CODEC(system_drive_CheckState)
+#endif
+#ifndef THEIA_CODEC_system_guard_GuardState
+#define THEIA_CODEC_system_guard_GuardState
+THEIA_DECLARE_REMOTE_CODEC(system_guard_GuardState)
+#endif
 #ifndef THEIA_CODEC_system_wc_WcRequest
 #define THEIA_CODEC_system_wc_WcRequest
 THEIA_DECLARE_REMOTE_CODEC(system_wc_WcRequest)
@@ -40,10 +88,6 @@ THEIA_DECLARE_REMOTE_CODEC(system_wc_WcRequest)
 #ifndef THEIA_CODEC_system_wc_WcReply
 #define THEIA_CODEC_system_wc_WcReply
 THEIA_DECLARE_REMOTE_CODEC(system_wc_WcReply)
-#endif
-#ifndef THEIA_CODEC_system_wc_WcProposal
-#define THEIA_CODEC_system_wc_WcProposal
-THEIA_DECLARE_REMOTE_CODEC(system_wc_WcProposal)
 #endif
 #ifndef THEIA_CODEC_system_mavlink_MavHealth
 #define THEIA_CODEC_system_mavlink_MavHealth
@@ -64,36 +108,4 @@ THEIA_DECLARE_REMOTE_CODEC(system_mavlink_MavDriveCmd)
 #ifndef THEIA_CODEC_system_mavlink_MavRequestCast
 #define THEIA_CODEC_system_mavlink_MavRequestCast
 THEIA_DECLARE_REMOTE_CODEC(system_mavlink_MavRequestCast)
-#endif
-#ifndef THEIA_CODEC_system_wc_WcModeState
-#define THEIA_CODEC_system_wc_WcModeState
-THEIA_DECLARE_REMOTE_CODEC(system_wc_WcModeState)
-#endif
-#ifndef THEIA_CODEC_system_contracts_EgoState
-#define THEIA_CODEC_system_contracts_EgoState
-THEIA_DECLARE_REMOTE_CODEC(system_contracts_EgoState)
-#endif
-#ifndef THEIA_CODEC_system_contracts_Trajectory
-#define THEIA_CODEC_system_contracts_Trajectory
-THEIA_DECLARE_REMOTE_CODEC(system_contracts_Trajectory)
-#endif
-#ifndef THEIA_CODEC_system_contracts_ControlDiagnostics
-#define THEIA_CODEC_system_contracts_ControlDiagnostics
-THEIA_DECLARE_REMOTE_CODEC(system_contracts_ControlDiagnostics)
-#endif
-#ifndef THEIA_CODEC_system_wc_WcTrajCmd
-#define THEIA_CODEC_system_wc_WcTrajCmd
-THEIA_DECLARE_REMOTE_CODEC(system_wc_WcTrajCmd)
-#endif
-#ifndef THEIA_CODEC_system_wc_WcTrajStatus
-#define THEIA_CODEC_system_wc_WcTrajStatus
-THEIA_DECLARE_REMOTE_CODEC(system_wc_WcTrajStatus)
-#endif
-#ifndef THEIA_CODEC_system_wc_WcEmpty
-#define THEIA_CODEC_system_wc_WcEmpty
-THEIA_DECLARE_REMOTE_CODEC(system_wc_WcEmpty)
-#endif
-#ifndef THEIA_CODEC_system_spr_SprFrameHeader
-#define THEIA_CODEC_system_spr_SprFrameHeader
-THEIA_DECLARE_REMOTE_CODEC(system_spr_SprFrameHeader)
 #endif

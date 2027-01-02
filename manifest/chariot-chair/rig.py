@@ -4,9 +4,11 @@ package after it (`theia release-swp`): chariot-chair-<version>-trixie-arm64.
 The tree of a package is the whole tree of the board, so Theia's services are in it, too, as the board's runtime starts them: without
 them the board could not be seen or updated. The machine is called `master` as in the runtime's own manifest.
 
-The connector's endpoint is the default of system/vehicle/package.art, serial:/dev/ttyRPMSG0. Nothing here changes a parameter, and
-nothing may: a package does not carry config/<process>.json, so on the board the defaults that are compiled in hold.
+The connector's endpoint is the default of system/vehicle/package.art, serial:/dev/ttyRPMSG0. `theia release-swp` puts no
+config/<process>.json into a package, so for a process the defaults that are compiled in hold, unless its file is given as an asset:
+scripts/package_files.py does that for the processes named in manifest/chair/settings.py. Nothing here may change another one's parameter.
 """
+import copy
 import importlib.util
 import os
 import sys
@@ -16,6 +18,7 @@ from artheia.manifest.supervisor import RestartStrategy, SupervisorNode
 
 from manifest.chair import executor as _chair_tree
 from manifest.chair import manifest as _chair
+from manifest.chair import settings
 from manifest.chair.on_machine import on_machine
 
 
@@ -35,7 +38,7 @@ _svc, _svc_tree = _services("manifest"), _services("executor")
 _HELD_BACK = ("nm", "fw", "tsync", "rds")
 PROCESS_NODES = {n: dict(m, run_on_start=False) if n in _HELD_BACK else m
                  for n, m in dict(_svc.PROCESS_NODES, **_chair.PROCESS_NODES).items()}
-PROCESS_PARAMS = dict(_svc.PROCESS_PARAMS, **_chair.PROCESS_PARAMS)
+PROCESS_PARAMS = settings.apply(copy.deepcopy(dict(_svc.PROCESS_PARAMS, **_chair.PROCESS_PARAMS)))
 PROCESS_CONFIG_DEFAULTS = dict(_svc.PROCESS_CONFIG_DEFAULTS, **_chair.PROCESS_CONFIG_DEFAULTS)
 
 SUPERVISORS = [SupervisorNode(name="root", strategy=RestartStrategy.ONE_FOR_ALL, children=["services_sup", "chair_sup"])] + [

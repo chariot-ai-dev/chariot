@@ -1,0 +1,13 @@
+// chairsim: what stands in the place of the chair's surroundings in tests. NEVER in a package for the chair: only manifest/sim uses it.
+package system.chairsim
+
+import system.chairworld.*
+
+// A drawn world in the place of the perception process: it sends the map and the tracks, and it may be the person.
+composition WorldProc {
+    prototype ChairWorld world
+}
+
+cluster ChairSim {
+    composition WorldProc world
+}

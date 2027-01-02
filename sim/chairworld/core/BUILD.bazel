@@ -1,0 +1,20 @@
+# The drawn worlds of chariot-workbench (loop/) in real time. Simulation only: nothing of the chair's own composition may depend on it.
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+
+COPTS = ["-std=c++17", "-Wall", "-Wextra", "-fPIC"]
+
+cc_library(
+    name = "live_world",
+    srcs = ["live_world.cc", "@chariot_workbench//loop:world_sources"],
+    hdrs = ["live_world.hh"],
+    copts = COPTS,
+    visibility = ["//sim:__subpackages__"],
+    deps = ["@chariot_contracts//include/chair", "@chariot_workbench//loop:world_headers"],
+)
+
+cc_test(
+    name = "live_world_test",
+    srcs = ["live_world_test.cc"],
+    copts = COPTS,
+    deps = [":live_world"],
+)

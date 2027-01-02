@@ -13,7 +13,7 @@ import tty
 import stack
 from stack import process, step, wait
 
-ALL = ("vehicle", "motion", "signals")
+ALL = ("vehicle", "guard", "signals")
 SYS_NICE = 1 << 23
 RELEASE = stack.CONFIG.parent / "releases/local"
 
@@ -112,7 +112,7 @@ def main():
     fifo = [t for t in os.listdir("/proc/%d/task" % pid) if os.sched_getscheduler(int(t)) == os.SCHED_FIFO]
     step("a node with a priority in the tree keeps it, and gets the priority", all(t[2] == SYS_NICE for t in c) and len(fifo) >= 1,
          "%d of %d threads in real time" % (len(fifo), len(c)))
-    step("the others still hold none", not any(any(t) for p in ("vehicle", "motion") for t in caps(process(p)[0])))
+    step("the others still hold none", not any(any(t) for p in ("vehicle", "guard") for t in caps(process(p)[0])))
     os.close(master)
 
 
